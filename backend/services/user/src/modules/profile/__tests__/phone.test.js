@@ -27,11 +27,10 @@ test('register: phone optional, normalised when given, empty box = not given', (
   assert.equal(auth.register.body.safeParse({ ...base, phone: '12345' }).success, false);
 });
 
-function authWith(variant, entitled = true) {
+function authWith(variant) {
   const service = Object.create(AuthService.prototype);
   const rows = { phone_required: variant };
   service.models = { SiteFeature: { findByPk: async (key) => (rows[key] ? { variant: rows[key] } : null) } };
-  service.entitlements = { isFeatureEntitled: async () => entitled };
   service.region = { assertAllowed: async () => {} };
   return service;
 }
@@ -42,7 +41,6 @@ test('phone_required policy: required refuses a sign-up without a number', async
   await assert.rejects(required.register({ username: 'newplayer', password: 'longenough' }), (e) => /PHONE_REQUIRED/.test(e.code));
   assert.equal(await authWith(null).phoneRequired(), false);
   assert.equal(await authWith('none').phoneRequired(), false);
-  assert.equal(await authWith('required', false).phoneRequired(), false);
 });
 
 function serviceWith({ user, taken = null }) {

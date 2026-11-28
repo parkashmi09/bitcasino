@@ -756,7 +756,7 @@ class AuthService {
 
   /** The owner's `phone_required` policy (owner panel → Features & plan): `required` = no sign-up without a mobile number. */
   async phoneRequired() {
-    if (!(await this.entitlements.isFeatureEntitled('phone_required'))) return false;
+    if (!(await entitlements.isFeatureEntitled('phone_required'))) return false;
     return (await sitePolicy.readPolicy(this.models, 'phone_required')) === 'required';
   }
 
