@@ -84,12 +84,8 @@ export {
 } from './live';
 
 export {
-  useRequestResetCode,
-  useVerifyResetCode,
+  useRequestResetLink,
   useResetPassword,
-  OTP_PURPOSE,
-  OTP_LENGTH,
-  OTP_TTL_SECONDS,
 } from './recovery';
 
 export {

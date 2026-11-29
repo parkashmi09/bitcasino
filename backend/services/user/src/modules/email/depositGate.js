@@ -1,23 +1,40 @@
 'use strict';
 
-const { sitePolicy, entitlements } = require('@ibitplay/common');
+const { sitePolicy, entitlements, operatorSettings } = require('@ibitplay/common');
 
 const E = require('./email.errors');
 
 /**
- * The owner's `deposit_email_verification` policy: with `required`, no deposit entry point
- * (fiat, payment orders, crypto address, P2P buy) goes ahead for a player whose
- * `users.email_verified_at` is NULL — 403 EMAIL_NOT_VERIFIED, before anything else is done.
- * `none` (the default), or the policy out of the owner's plan: nothing changes.
- *
- * The site admin's old `require_email_verification` setting (nothing read it) is gone: the
- * owner alone decides this.
+ * Email verification before a deposit. No deposit entry point (fiat, payment orders, crypto
+ * address, P2P buy) goes ahead for a player whose `users.email_verified_at` is NULL — 403
+ * EMAIL_NOT_VERIFIED, before anything else is done — while EITHER of these is on:
+ *   - the owner's `deposit_email_verification` policy at `required` (and in the owner's plan);
+ *   - the site admin's operator setting `require_email_verification` (Site config → Operator
+ *     settings → "Verify email before transacting", as in hash's admin).
+ * Both off (the defaults): nothing changes.
  */
 const POLICY = 'deposit_email_verification';
+const SETTING = 'require_email_verification';
 
-async function required(models) {
+/** The operator settings reader, set once by the container (`configure`); none = the setting reads as off. */
+let settings = null;
+
+function configure({ clients, logger, config } = {}) {
+  settings = operatorSettings({ clients, logger, config });
+}
+
+async function ownerRequires(models) {
   if (!(await entitlements.isFeatureEntitled(POLICY))) return false;
   return (await sitePolicy.readPolicy(models, POLICY)) === 'required';
+}
+
+async function adminRequires() {
+  if (!settings) return false;
+  return String(await settings.read(SETTING, false)) === 'true';
+}
+
+async function required(models) {
+  return (await ownerRequires(models)) || (await adminRequires());
 }
 
 async function assertDepositEmailVerified(models, userId) {
@@ -38,4 +55,4 @@ function requireDepositEmail(models) {
   };
 }
 
-module.exports = { POLICY, required, assertDepositEmailVerified, requireDepositEmail };
+module.exports = { POLICY, SETTING, configure, required, assertDepositEmailVerified, requireDepositEmail };

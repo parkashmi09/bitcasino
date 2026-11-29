@@ -494,10 +494,10 @@ function ChangePasswordDialog({ open, onClose, forced = false }) {
     } catch (cause) {
       if (cause instanceof ApiError) {
         // A 422 names the field it rejected; everything else is about the
-        // attempt and belongs in the banner. `CURRENT_PASSWORD_INCORRECT` is
+        // attempt and belongs in the banner. `AUTH_CURRENT_PASSWORD_INCORRECT` is
         // the one worth putting on a field anyway — it is the only thing the
         // player can act on without rereading the form.
-        if (cause.code === 'CURRENT_PASSWORD_INCORRECT') {
+        if (cause.code === 'AUTH_CURRENT_PASSWORD_INCORRECT') {
           setFieldErrors({ current: cause.message });
         } else if (cause.fields?.length) {
           setFieldErrors({

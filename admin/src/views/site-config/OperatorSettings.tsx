@@ -71,7 +71,7 @@ const GROUPS: { title: string; hint: string; keys: string[] }[] = [
   {
     title: 'User accounts',
     hint: 'How a sign-in locks, how many sessions a user keeps, whether a player with no activity on the site (no interaction and no bet) for N minutes is signed out, and whether an email must be verified before money moves.',
-    keys: ['login_max_attempts', 'login_lock_minutes', 'max_active_sessions', 'idle_logout', 'idle_logout_minutes']
+    keys: ['login_max_attempts', 'login_lock_minutes', 'max_active_sessions', 'idle_logout', 'idle_logout_minutes', 'require_email_verification']
   },
   {
     title: 'Bonus',

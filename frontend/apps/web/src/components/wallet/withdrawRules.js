@@ -31,7 +31,10 @@ export function limitLines(req) {
   const lines = [];
   const cap = req?.cap;
   const daily = req?.dailyLimit;
-  if (cap?.enabled && cap.remaining != null) lines.push(`Withdrawal cap: ${fmt(cap.remaining, cap.currency)} left to withdraw.`);
+  if (cap?.enabled && cap.remaining != null) {
+    const raise = Number(cap.wagerToRaise) > 0 ? ` — wager ${fmt(cap.wagerToRaise, cap.currency)} to raise it` : '';
+    lines.push(`Withdrawal cap: ${fmt(cap.remaining, cap.currency)} left to withdraw${raise}.`);
+  }
   if (daily?.enabled && daily.remaining != null) lines.push(`Daily limit: ${daily.remaining} of ${fmt(daily.limit, daily.currency)} left today.`);
   return lines;
 }

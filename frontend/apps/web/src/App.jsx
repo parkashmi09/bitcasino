@@ -164,6 +164,8 @@ function AppRoutes() {
               </RedirectIfAuthenticated>
             }
           />
+          {/* The link in the reset email (`auth.service` forgotPassword): `?token=` opens the new-password step. */}
+          <Route path="reset-password" element={<ForgotPassword key="reset" />} />
           </>
           )}
           <Route path="terms" element={<Navigate to="/help-center/terms-and-conditions" replace />} />

@@ -1,5 +1,6 @@
 import { ENDPOINTS } from './endpoints';
 import { tokenStore } from '@/auth/tokenStore';
+import { SOCKET_READS, liveRead, markLiveStale, markLiveWritten } from './liveStore';
 
 /**
  * The one place that knows how to talk to the iBitPlay gateway.
@@ -164,15 +165,14 @@ async function parseBody(response) {
  * How long a 429 says to wait, in seconds.
  *
  * ═════════════════════════════════════════════════════════════════════════
- * NOTHING HERE RETRIES. THIS ONLY REPORTS THE WAIT.
+ * A GET IS RETRIED HERE WITH REAL BACKOFF (`withBackoff`, as hash
+ * `client.js`); A WRITE NEVER IS.
  *
- * A rate limit is the one failure where an automatic retry makes things
- * strictly worse: every attempt inside the window is itself counted, so a
- * client that retries immediately extends its own lockout and adds load to a
- * service that has already said it has too much. `api.js` therefore throws,
- * and the decision to try again belongs one layer up — to `queries/client.js`,
- * which waits `retryAfter` before its single attempt, or to a player pressing
- * `Try again` under a message that tells them how long it will be.
+ * An immediate retry inside the window extends its own lockout, so a GET
+ * waits `retryAfter` (capped at 10 s) or 1/2/4 s plus jitter, at most three
+ * times, before the 429 is thrown. After that the decision belongs one layer
+ * up — to `queries/client.js`, which waits `retryAfter` before its single
+ * attempt, or to a player pressing `Try again`.
  *
  * `Retry-After` may be an integer of seconds or an HTTP date; the platform
  * sends the integer, an intermediary may send the date, and both are read.
@@ -219,7 +219,102 @@ function buildUrl(path, query) {
  */
 export async function api(path, options = {}) {
   const { method = 'GET', body, query, raw = false, auth = true, signal } = options;
-  return send(buildUrl(path, query), { method, body, raw, auth, signal }, true);
+  const url = buildUrl(path, query);
+  const req = { method, body, raw, auth, signal };
+
+  if (String(method).toUpperCase() !== 'GET' || body !== undefined) {
+    /* A write: never shared or retried, and every cached read is stale — the socket's state too,
+       so "save, then re-read" never sees the old row. Again once it lands: a sync asked while it
+       was in flight may predate it. */
+    invalidateSharedReads();
+    markLiveStale();
+    return send(url, req, true).finally(markLiveWritten);
+  }
+
+  /* The startup reads come off the user socket's SYNC_STATE (lib/liveStore.js); HTTP only when
+     it has no fresh answer. `url === path` here only when there is no query. */
+  const live = SOCKET_READS[url];
+  if (live && (auth || !live.player)) {
+    const value = await liveRead(url, auth ? tokenStore.getAccess() : null);
+    if (value !== undefined) return raw ? { success: true, data: value } : value;
+  }
+
+  // A caller that may abort must not abort someone else's read.
+  if (signal) return withBackoff(url, req);
+
+  const key = `${url}\u0000${raw ? 1 : 0}\u0000${(auth && tokenStore.getAccess()) || ''}`;
+  const hit = shared.get(key);
+  if (hit && (hit.settledAt === null || Date.now() - hit.settledAt < hit.ttl)) {
+    return copyBody(await hit.promise);
+  }
+  const ttl = SHARED_TTL.find(([re]) => re.test(path))?.[1] ?? 0;
+  const entry = { promise: null, settledAt: null, ttl };
+  entry.promise = withBackoff(url, req).then(
+    (data) => {
+      // Kept past its flight only with a TTL; a failure is shared with its waiters, then forgotten.
+      if (ttl > 0) entry.settledAt = Date.now();
+      else if (shared.get(key) === entry) shared.delete(key);
+      return data;
+    },
+    (error) => {
+      if (shared.get(key) === entry) shared.delete(key);
+      throw error;
+    },
+  );
+  shared.set(key, entry);
+  return copyBody(await entry.promise);
+}
+
+/* ── One request where the page asked for several (hash `client.js`) ──────────────────────────
+ *
+ *   1. Identical GETs (URL + token) in flight share one request — only without an AbortSignal.
+ *   2. A short TTL for the startup reads every widget asks at once: public config 30 s, the
+ *      player's summaries 3 s. Any write through `api()` clears it, as does an owner push
+ *      (lib/realtime.js).
+ *   3. A GET answered 429 waits and tries again (`withBackoff`).
+ *
+ * Each sharer gets its own copy of the body, so one caller mutating it cannot corrupt another's.
+ */
+const SHARED_TTL = [
+  [/\/api\/v1\/admin\/(?:site-config|features|branding)\/public$/, 30_000],
+  [/\/api\/v1\/user\/(?:auth\/me|profile|bonus|rakeback|vip)$/, 3000],
+];
+
+const shared = new Map(); // key -> { promise, settledAt: number|null, ttl }
+
+const copyBody = (body) => {
+  if (!body || typeof body !== 'object') return body;
+  try {
+    return structuredClone(body);
+  } catch {
+    return body;
+  }
+};
+
+/** Drop every shared GET — any write, an owner push, and tests. */
+export function invalidateSharedReads() {
+  shared.clear();
+}
+
+const MAX_429_RETRIES = 3;
+const MAX_RETRY_AFTER_MS = 10_000;
+
+function backoffDelay(error, n) {
+  if (error.retryAfter > 0) return Math.min(error.retryAfter * 1000, MAX_RETRY_AFTER_MS);
+  return 1000 * 2 ** n + Math.floor(Math.random() * 250);
+}
+
+async function withBackoff(url, req) {
+  for (let n = 0; ; n += 1) {
+    try {
+      return await send(url, req, true);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 429 || n >= MAX_429_RETRIES || req.signal?.aborted) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, backoffDelay(error, n)));
+    }
+  }
 }
 
 async function send(url, { method, body, raw, auth, signal }, mayRefresh) {

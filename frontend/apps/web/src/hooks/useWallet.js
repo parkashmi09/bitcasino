@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
-import { subscribe } from '@/lib/socket';
+import { getSocket, subscribe } from '@/lib/socket';
 import { EVENTS } from '@/lib/socketEvents';
 import { useAuth } from '@/auth/AuthProvider';
 import { useGates } from '@/hooks/useGates';
@@ -321,12 +321,31 @@ export function useBalances() {
 
   const reload = useCallback(() => setLocal((value) => value + 1), []);
 
-  // The backend pushes CREDIT on every balance change (admin approves a deposit, adjusts, a win
-  // settles): re-read so the header follows without a reload.
-  useEffect(
-    () => (session === 'authenticated' ? subscribe(EVENTS.CREDIT, reload) : undefined),
-    [session, reload],
-  );
+  /* As hash (services/realtime.js): CREDIT carries every balance (`{ status, credit }`, backend
+     wallet.service creditPayload) after each change — an admin approval, an adjustment, a settled
+     win — applied at once, without a second read; a frame without it re-reads. `accountUpdated`
+     (the operator changed the account), every (re)connect and the tab coming back into view re-read,
+     so a push missed while the socket was down is made up. */
+  useEffect(() => {
+    if (session !== 'authenticated') return undefined;
+    const applyCredit = (data) => {
+      if (!data?.credit || typeof data.credit !== 'object') return reload();
+      const moved = Object.fromEntries(Object.entries(data.credit).map(([code, value]) => [code.toUpperCase(), value]));
+      setState((previous) => ({ ...previous, balances: { ...previous.balances, ...moved }, status: 'ready', error: null }));
+    };
+    const visible = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    const socket = getSocket('user');
+    const offs = [subscribe(EVENTS.CREDIT, applyCredit), subscribe('accountUpdated', reload, 'user')];
+    socket.on('connect', reload);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      offs.forEach((off) => off());
+      socket.off('connect', reload);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [session, reload]);
 
   return { ...state, reload };
 }

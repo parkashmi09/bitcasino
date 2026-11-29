@@ -94,6 +94,8 @@ async function createContainer({ logger: injectedLogger } = {}) {
   // The coin registry (names, networks, switches), asked of admin-service and
   // cached 5 s — see `packages/common/src/currencyRegistry.js`.
   configureCurrencyRegistry({ clients, logger, config });
+  // The admin's `require_email_verification` operator setting, beside the owner's deposit policy.
+  require('./modules/email/depositGate').configure({ clients, logger, config });
 
   // Players owned by the agent tree (staff levels 4–6) get no promotions, vault
   // or deposits — `packages/auth/src/agentPlayers.js`. Owner and staff level are

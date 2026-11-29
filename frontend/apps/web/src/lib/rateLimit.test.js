@@ -46,14 +46,24 @@ const limited = ({ header, body } = {}) =>
   );
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/* A GET that keeps answering 429 is retried (with real waits) before it throws: run those waits
+   on a fake clock. Only setTimeout is faked, so an HTTP-date Retry-After still reads real time. */
+async function settle(call) {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  const pending = call().catch((e) => e);
+  await vi.runAllTimersAsync();
+  return pending;
+}
 
 describe('a 429 over HTTP', () => {
   it('reads the wait from the Retry-After header', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limited({ header: '60' }));
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(429);
@@ -68,14 +78,14 @@ describe('a 429 over HTTP', () => {
       limited({ header: '5', body: 3600 }),
     );
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
     expect(error.retryAfter).toBe(5);
   });
 
   it('falls back to details.retryAfter when there is no header', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limited({ body: 3600 }));
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
     expect(error.retryAfter).toBe(3600);
   });
 
@@ -83,7 +93,7 @@ describe('a 429 over HTTP', () => {
     const at = new Date(Date.now() + 90_000).toUTCString();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limited({ header: at }));
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
 
     // The date has second precision and the clock moves between the two, so
     // this is a window rather than an equality.
@@ -94,7 +104,7 @@ describe('a 429 over HTTP', () => {
   it('is null rather than a guess when the limiter says nothing', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limited());
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
     expect(error.retryAfter).toBeNull();
   });
 
@@ -107,19 +117,43 @@ describe('a 429 over HTTP', () => {
         }),
     );
 
-    const error = await api('/x', { auth: false }).catch((e) => e);
+    const error = await settle(() => api('/x', { auth: false }));
     expect(error.retryAfter).toBeNull();
     expect(error.isRateLimited).toBe(false);
   });
 
-  it('does not retry inside `api` itself', async () => {
-    // The whole point: one request, one attempt. Backoff is the query layer's
-    // decision, made once, not a loop buried in the transport.
+  it('retries a GET three times with backoff, then throws the 429', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => limited({ header: '60' }));
 
-    await api('/x', { auth: false }).catch(() => {});
+    const error = await settle(() => api('/x', { auth: false }));
+
+    expect(error.status).toBe(429);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it('answers a GET whose retry got through', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, data: { ok: 1 } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+
+    expect(await settle(() => api('/x', { auth: false }))).toEqual({ ok: 1 });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('never retries a write', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => limited({ header: '60' }));
+
+    await api('/x', { auth: false, method: 'POST', body: {} }).catch(() => {});
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });

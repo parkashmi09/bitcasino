@@ -315,7 +315,7 @@ const Login = () => {
                       </div>
                     )}
 
-                    {error && mustChange && (
+                    {error && (
                       <Alert variant='destructive'>
                         <AlertTitle>Sign-in failed</AlertTitle>
                         <AlertDescription>{error}</AlertDescription>
