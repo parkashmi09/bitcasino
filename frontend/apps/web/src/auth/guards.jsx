@@ -58,7 +58,8 @@ export function RedirectIfAuthenticated({ children }) {
   const { status } = useAuth();
   const [location] = useState(useLocation());
 
-  useRedirectOnce(status === 'authenticated', {
+  // `password-change` too: the form is the Layout's, and this route is outside it.
+  useRedirectOnce(status === 'authenticated' || status === 'password-change', {
     to: safeNext(location.state?.from ?? new URLSearchParams(location.search).get('next')),
   });
 

@@ -157,6 +157,8 @@ export function GatesProvider({ children }) {
     const offs = [
       ...['siteConfigUpdated', 'featuresUpdated'].map((event) => subscribe(event, refresh)),
       subscribe('contentUpdated', onContent),
+      // An operator's lock changes `/me` (capabilities, withdraw_locked).
+      subscribe('accountUpdated', () => refreshUser?.(), 'user'),
       subscribe('currenciesUpdated', () => { refresh(); refreshBalances(); }),
     ];
     return () => offs.forEach((off) => off());

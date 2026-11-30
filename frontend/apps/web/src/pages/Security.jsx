@@ -396,8 +396,8 @@ function Row({ label, children }) {
   );
 }
 
-/** The backend's rule, from `auth.validators.js`: 10-200, no composition rule. */
-const MIN_LENGTH = 10;
+/** The backend's rule, from `auth.validators.js`: 8-200, no composition rule. */
+const MIN_LENGTH = 8;
 
 
 /**
