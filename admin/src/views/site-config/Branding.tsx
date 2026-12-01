@@ -211,8 +211,7 @@ const MetaForm = ({ b }: { b: SiteBranding }) => {
     description: b.description ?? '',
     keywords: b.keywords.join(', '),
     ogTitle: b.ogTitle ?? '',
-    ogDescription: b.ogDescription ?? '',
-    themeColor: b.themeColor ?? ''
+    ogDescription: b.ogDescription ?? ''
   })
 
   const invalidate = [['api', 'admin/branding']]
@@ -248,7 +247,7 @@ const MetaForm = ({ b }: { b: SiteBranding }) => {
         <TextField label='Meta keywords' hint='Comma-separated, up to 20.' {...field('keywords')} />
         <TextField label='Open Graph title' maxLength={90} {...field('ogTitle')} />
         <TextAreaField label='Open Graph description' maxLength={300} rows={3} {...field('ogDescription')} />
-        <TextField label='Theme colour' placeholder='#24EE89' maxLength={7} {...field('themeColor')} />
+        <TextField id='brand-themeColor' label='Theme colour' hint='Set by the platform.' value={b.themeColor ?? ''} placeholder='—' readOnly disabled />
       </FormErrorsProvider>
       <div className='flex gap-2'>
         <Button type='submit' size='sm' disabled={save.isPending}>
@@ -282,7 +281,7 @@ const Branding = () => {
         <LockIcon />
         <AlertDescription>
           {canEdit
-            ? 'Set by the platform. The name, metadata, logo and icon can also be changed here; the latest change, here or by the platform, is what players see.'
+            ? 'Set by the platform. The name, metadata, logo and icon (not the theme colour) can also be changed here; the latest change, here or by the platform, is what players see.'
             : 'The name and metadata are managed by the platform.'}
         </AlertDescription>
       </Alert>
@@ -303,7 +302,7 @@ const Branding = () => {
             </CardHeader>
             <CardContent>
               {canEdit ? (
-                <MetaForm key={JSON.stringify([b.siteName, b.title, b.titleTemplate, b.description, b.keywords, b.ogTitle, b.ogDescription, b.themeColor])} b={b} />
+                <MetaForm key={JSON.stringify([b.siteName, b.title, b.titleTemplate, b.description, b.keywords, b.ogTitle, b.ogDescription])} b={b} />
               ) : (
               <dl className='divide-y'>
                 <Row label='Site name' value={b.siteName} />

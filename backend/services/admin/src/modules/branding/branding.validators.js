@@ -16,7 +16,7 @@ const siteSlot = z.object({ slot: z.enum(['logo', 'mark', 'loader']) }).strict()
 /** One text field: the owner panel's limits (branding.rules.js), no `<`, `>` or control characters. */
 const text = (max) => z.string().trim().max(max).refine((v) => !BAD_TEXT.test(v), 'No < > or control characters').default('');
 
-/** The Super Admin's site name and page metadata (`PUT admin/branding/meta`); empty = unset. */
+/** The Super Admin's site name and page metadata (`PUT admin/branding/meta`); empty = unset. The theme colour is the owner's alone. */
 const siteMeta = z
   .object({
     siteName: text(TEXT_LIMITS.siteName),
@@ -26,7 +26,6 @@ const siteMeta = z
     keywords: z.array(text(MAX_KEYWORD_LENGTH)).max(MAX_KEYWORDS).default([]),
     ogTitle: text(TEXT_LIMITS.ogTitle),
     ogDescription: text(TEXT_LIMITS.ogDescription),
-    themeColor: z.string().trim().regex(/^(#[0-9a-fA-F]{6})?$/, 'A colour like #24EE89').default(''),
   })
   .strict();
 

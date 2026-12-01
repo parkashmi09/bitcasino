@@ -8,7 +8,7 @@ const { SLOTS, ASSET_FILE_RE, CONTENT_TYPES, imageProblem, cleanBranding, chatLi
 /** The slots the Super Admin may set (site admin → Branding). */
 const SITE_SLOTS = Object.freeze(['logo', 'mark', 'loader']);
 
-/** The name and metadata fields the Super Admin may set too (site admin → Branding). */
+/** The owner's name and metadata, compared to tell whether the owner changed them. `themeColor` is the owner's alone. */
 const META_KEYS = Object.freeze(['siteName', 'title', 'titleTemplate', 'description', 'keywords', 'ogTitle', 'ogDescription', 'themeColor']);
 
 /** The owner's metadata as one string, to tell whether the owner changed it since the Super Admin saved. */
@@ -72,7 +72,8 @@ function createBrandingStore({ logger, models }) {
       if ((o.owner_file ?? null) !== (branding?.[slot]?.file ?? null)) continue;
       out = { ...(out ?? { siteName: '', keywords: [] }), [slot]: { file: o.file, type: o.content_type, bytes: o.byte_size } };
     }
-    if (metaBySite(branding)) out = { ...out, ...metaOverride.meta };
+    // The theme colour stays the owner's, also over a row saved when the Super Admin could set one.
+    if (metaBySite(branding)) out = { ...out, ...metaOverride.meta, themeColor: branding?.themeColor ?? '' };
     return out;
   }
 
@@ -249,7 +250,7 @@ function createBrandingStore({ logger, models }) {
   /** The Super Admin sets the name and metadata: shown until the owner changes theirs. */
   async function setMeta(input, { staff, ownerBranding }) {
     const clean = cleanBranding(input);
-    const meta = Object.fromEntries(META_KEYS.map((k) => [k, clean[k]]));
+    const meta = Object.fromEntries(META_KEYS.filter((k) => k !== 'themeColor').map((k) => [k, clean[k]]));
     const ownerMeta = metaOf(ownerBranding);
     await query(
       `INSERT INTO site_branding_meta (id, meta, owner_meta, updated_by, updated_at)

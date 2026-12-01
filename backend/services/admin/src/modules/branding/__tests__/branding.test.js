@@ -258,7 +258,7 @@ test("the Super Admin's name and metadata: the newer of the owner's and the Supe
   let seen = store.view(owner, 1);
   assert.equal(seen.siteName, 'Parker');
   assert.equal(seen.title, 'Parker — Play', 'the Super Admin set it last');
-  assert.equal(seen.themeColor, '#ABCDEF');
+  assert.equal(seen.themeColor, '#24EE89', 'the theme colour is only set by the owner');
   assert.equal(store.metaBySite(owner), true);
 
   // A restart reads it back from the table.
@@ -287,7 +287,7 @@ test('the Super Admin metadata body: limits, no markup, a template with %s once'
   assert.equal(siteMeta.safeParse({ title: 'Fine' }).success, true);
   assert.equal(siteMeta.safeParse({ title: '<script>x</script>' }).success, false);
   assert.equal(siteMeta.safeParse({ titleTemplate: 'no placeholder' }).success, false);
-  assert.equal(siteMeta.safeParse({ themeColor: 'red' }).success, false);
+  assert.equal(siteMeta.safeParse({ themeColor: '#24EE89' }).success, false);
   assert.equal(siteMeta.safeParse({ siteName: 'x'.repeat(41) }).success, false);
   assert.equal(siteMeta.safeParse({ keywords: Array(21).fill('k') }).success, false);
   assert.equal(siteMeta.safeParse({ extra: 1 }).success, false);
