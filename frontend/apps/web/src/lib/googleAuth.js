@@ -16,6 +16,8 @@ import { queryKeys } from '@/queries/keys';
  */
 
 const NONCE_KEY = 'bc.auth.googleNonce';
+// The `?ref=` the visitor came to sign up with: Google's trip carries no referral, so the tab keeps it.
+const REF_KEY = 'bc.auth.googleRef';
 
 /** 32 random bytes as base64url — the backend wants 22–128 of `[A-Za-z0-9_-]`. */
 function newNonce() {
@@ -27,6 +29,7 @@ export function startGoogleSignIn() {
   const nonce = newNonce();
   try {
     sessionStorage.setItem(NONCE_KEY, nonce);
+    sessionStorage.setItem(REF_KEY, new URLSearchParams(window.location.search).get('ref')?.trim() ?? '');
   } catch {
     /* private mode: the exchange will fail and say so */
   }
@@ -40,6 +43,17 @@ export function takeGoogleNonce() {
     const nonce = sessionStorage.getItem(NONCE_KEY);
     sessionStorage.removeItem(NONCE_KEY);
     return nonce;
+  } catch {
+    return null;
+  }
+}
+
+/** The referral code this tab started with, read once. */
+export function takeGoogleReferral() {
+  try {
+    const code = sessionStorage.getItem(REF_KEY);
+    sessionStorage.removeItem(REF_KEY);
+    return code;
   } catch {
     return null;
   }

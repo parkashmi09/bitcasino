@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { DepositDialog } from '@/components/layout/DepositDialog';
 import { ClaimRewardDialog } from '@/components/rewards/ClaimRewardDialog';
+import { WagerContribution } from '@/components/rewards/WagerContribution';
 import { useRewards } from '@/hooks/useRewards';
 import { useGates } from '@/hooks/useGates';
 import {
@@ -229,6 +230,7 @@ export function Rewards() {
         </ul>
       )}
 
+      <WagerContribution currency={balance.data?.currency} />
       {bonusOn && <RewardTotals />}
       {history.length > 0 && <History rows={history} />}
       {giftOn && <GiftCardHistory />}

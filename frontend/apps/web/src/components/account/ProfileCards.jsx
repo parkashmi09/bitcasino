@@ -7,10 +7,14 @@ import { useAvatars, useAvatarsEnabled } from '@/queries/siteConfig';
 import {
   useChangeEmail,
   useProfileStats,
+  useProfileTurnover,
   usePublicProfile,
   useRequestEmailChangeCode,
   useSetAvatar,
 } from '@/queries/account';
+import { useGates } from '@/hooks/useGates';
+import { useFiatCurrency } from '@/hooks/useWallet';
+import { currencyMeta } from '@/data/currencies';
 import { formatBalance } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
@@ -103,6 +107,64 @@ export function ProfileStatsCard() {
           <p className="text-xs leading-4 text-trunks">
             First bet {dateOf(data.firstBetAt)} · last bet {dateOf(data.lastBetAt)}
           </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `GET /profile/turnover`, in the player's display fiat: what they wagered and deposited, and the
+ * wagering their active bonuses still need. Refused to an agent's player (`deposit` capability).
+ */
+export function TurnoverCard() {
+  const bonusOn = useGates().on('bonus');
+  const [fiat] = useFiatCurrency();
+  const { data, isPending, isError, refetch } = useProfileTurnover(fiat);
+  const amount = (value) => `${formatBalance(value ?? '0', currencyMeta(data.currency).decimals)} ${data.currency}`;
+
+  return (
+    <div className="grid h-max gap-4 rounded-i-md bg-gohan p-6">
+      <h2 className="font-primary text-xl leading-7 font-semibold tracking-normal text-bulma">Turnover</h2>
+      {isPending ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Skeleton className="h-14 rounded-i-sm" />
+          <Skeleton className="h-14 rounded-i-sm" />
+        </div>
+      ) : isError ? (
+        <p className="text-sm text-chichi">
+          Could not load your turnover.{' '}
+          <button type="button" onClick={() => refetch()} className="cursor-pointer font-medium text-piccolo hover:underline">
+            Try again
+          </button>
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Stat label="Total wagered" value={amount(data.totalWager)} />
+            <Stat label="Total deposited" value={amount(data.totalDeposit)} />
+            {bonusOn && data.progress != null && (
+              <>
+                <Stat label="Bonus wagering needed" value={amount(data.required)} />
+                <Stat label="Left to wager" value={amount(data.remaining)} />
+              </>
+            )}
+          </div>
+          {bonusOn && data.progress != null && (
+            <div
+              role="progressbar"
+              aria-label="Bonus wagering progress"
+              aria-valuenow={data.progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 overflow-hidden rounded-full bg-goku"
+            >
+              <div className="h-full rounded-full bg-piccolo" style={{ width: `${data.progress}%` }} />
+            </div>
+          )}
+          {data.unrated?.length > 0 && (
+            <p className="text-xs leading-4 text-trunks">Not included (no exchange rate): {data.unrated.join(', ')}</p>
+          )}
         </>
       )}
     </div>

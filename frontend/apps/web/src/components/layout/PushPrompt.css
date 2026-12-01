@@ -1,0 +1,4 @@
+/* OneSignal's own slide prompt would sit over ours; ours is the only ask on this site. */
+#onesignal-slidedown-container {
+  display: none !important;
+}

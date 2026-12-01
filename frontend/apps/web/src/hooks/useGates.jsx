@@ -7,6 +7,7 @@ import { ALL_ON, gateOf, makeGates } from '@/lib/gates';
 import { AGENT_SITE, agentBaseTarget } from '@/lib/agentBase';
 import { useAuth } from '@/auth/AuthProvider';
 import { useBranding, useSiteConfig } from '@/queries/siteConfig';
+import { startAnalytics } from '@/lib/analytics';
 import { applyBranding, pageNameFor } from '@/lib/branding';
 import { applyCustomPalette } from '@/lib/customPalette';
 import { DEFAULT_THEME, applyTheme, readStoredTheme } from '@/lib/theme';
@@ -128,6 +129,10 @@ export function GatesProvider({ children }) {
     if (themeMode && themeMode !== 'switch') applyTheme(DEFAULT_THEME, false);
     else if (themeMode === 'switch') applyTheme(readStoredTheme(), false);
   }, [themeMode]);
+
+  // The owner's Google tag (owner panel → Features → Analytics), once the plan names one.
+  const analytics = value.feature('analytics');
+  useEffect(() => startAnalytics(analytics), [analytics]);
 
   // Off a language the owner switched off (owner panel → languages).
   useLanguageGuard();

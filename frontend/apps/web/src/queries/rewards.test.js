@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimWaitingRankUps, toDepositOffer, toTiers } from './rewards';
+import { claimWaitingRankUps, contributionView, toDepositOffer, toTiers } from './rewards';
 
 describe('claimWaitingRankUps', () => {
   it('claims only when something is waiting, and reports a payout', async () => {
@@ -52,6 +52,34 @@ describe('toTiers', () => {
 
   it('answers an empty list for no ladder', () => {
     expect(toTiers(undefined)).toEqual([]);
+  });
+});
+
+describe('contributionView', () => {
+  const table = {
+    types: { slots: 0, live: 10 },
+    providers: [{ name: 'pg soft', percent: 50 }],
+    games: [
+      { ref: 'abc', name: 'Book', provider: 'Maker', image: null, percent: 100 },
+      { ref: 'mine', name: 'Mines', provider: 'Originals', image: null, percent: 10 },
+      { ref: 'gone', name: 'gone', provider: null, image: null, percent: 5 },
+    ],
+    minSportsOdds: 1.5,
+  };
+
+  it('counts a missing type in full, keeps 0, and links only a lobby game', () => {
+    const view = contributionView(table, () => true);
+    expect(view.types.map((t) => [t.key, t.percent])).toEqual([['slots', 0], ['live', 10], ['originals', 100], ['sports', 100]]);
+    expect(view.games.map((g) => g.href)).toEqual(['/play/games/abc', null]);
+    expect(view.onlyGames).toBe(false);
+  });
+
+  it('drops every row of a section that is off', () => {
+    const view = contributionView(table, (gate) => gate === 'originals');
+    expect(view.types.map((t) => t.key)).toEqual(['originals']);
+    expect(view.games.map((g) => g.ref)).toEqual(['mine']);
+    expect(view.providers).toEqual([]);
+    expect(view.minSportsOdds).toBeNull();
   });
 });
 

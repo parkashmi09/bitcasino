@@ -44,8 +44,9 @@ export const SITE_UI: Record<string, UiSupport> = {
   tips: { status: 'toggle', variant: 'peer_to_peer', surfaces: 'Send a tip and the Tips tab in /profile/transactions, the receive-tips switch in /profile/settings' },
   chat: { status: 'absent', why: 'No chat screen in this UI.' },
   club_membership: { status: 'absent', why: 'No club screens in this UI.' },
-  push_notifications: { status: 'absent', why: 'This UI does not load a push SDK.' },
-  analytics: { status: 'absent', why: 'This UI does not load a Google tag.' },
+  push_notifications: { status: 'toggle', variant: 'onesignal', surfaces: 'browser push notifications, sent from the Push notifications pages' },
+  // The Google Tag Manager container from the public feature row (frontend/apps/web/src/lib/analytics.js).
+  analytics: { status: 'toggle', variant: 'gtm', surfaces: 'Google Tag Manager container on every player page' },
   live_tv: { status: 'toggle', variant: 'gated', surfaces: 'the TV button on an exchange match (minimum balance and inactive hours under Settings)' },
   bonus_centre: { status: 'toggle', variant: 'block', surfaces: 'Bonus centre block in /profile/boosts (needs Bonus on too)' }
 }

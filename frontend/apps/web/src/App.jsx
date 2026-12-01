@@ -59,6 +59,7 @@ import { GatesProvider } from '@/hooks/useGates';
 import { Toaster } from '@/components/ui/Toaster';
 import { IdleLogout } from '@/components/layout/IdleLogout';
 import CookieConsent from '@/components/cookieConsent/CookieConsent';
+import { PushPrompt } from '@/components/layout/PushPrompt';
 import { RegionNotice } from '@/components/layout/RegionNotice';
 import { AGENT_AUTH_CLOSED, AGENT_BASE, AGENT_SITE } from '@/lib/agentBase';
 
@@ -359,6 +360,7 @@ export default function App() {
         <GatesProvider>
           <AppRoutes />
           <RegionNotice />
+          <PushPrompt />
         </GatesProvider>
       </AuthProvider>
     </BrowserRouter>

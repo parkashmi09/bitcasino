@@ -8,6 +8,7 @@ import {
   ChangeEmailDialog,
   PlayerCardDialog,
   ProfileStatsCard,
+  TurnoverCard,
 } from '@/components/account/ProfileCards';
 import { COUNTRIES } from '@/data/countries';
 import { useProfile } from '@/hooks/useProfile';
@@ -167,6 +168,7 @@ export function Account() {
           )}
           {gates.on('kyc') && <KycLevelsCard />}
           <ProfileStatsCard />
+          {gates.can('deposit') && <TurnoverCard />}
         </div>
 
         <div className="grid h-max gap-4 rounded-i-md bg-gohan p-4 [@media(min-width:1500px)]:order-1">

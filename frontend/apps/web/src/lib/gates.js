@@ -183,6 +183,8 @@ export function makeGates({ flags, features, capabilities, ready = true, agentSi
       return (!gate || on(gate)) && (!promo || on('promotions'));
     },
     policy,
+    /** The owner's row for a feature that is on (`{feature, variant, config}`), else null; null until the plan answers. */
+    feature: (key) => byKey.get(key) ?? null,
     /** The owner's light/dark rule: `dark_only` (always dark, no toggle) or `switch`; null until the plan answers. */
     themeMode: () => (list ? policy('theme_mode') : null),
     /** The manual (bank transfer) deposit may show. */

@@ -194,6 +194,42 @@ export function useBonusBalance({ enabled = true } = {}) {
   });
 }
 
+/** The wagering contribution table. Public. */
+export function useBonusContribution({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.rewards.contribution(),
+    queryFn: ({ signal }) => api(ENDPOINTS.bonusContribution, { auth: false, signal }),
+    enabled,
+    staleTime: 60 * 1000,
+  });
+}
+
+/* Game type, its label and the gate of the section it belongs to. */
+const CONTRIBUTION_TYPES = [
+  ['slots', 'Slots', 'casino'],
+  ['live', 'Live casino', 'casino'],
+  ['originals', 'Originals', 'originals'],
+  ['sports', 'Sports', 'sports'],
+];
+
+/** The table as rows, less the sections that are off. `on(gate)`; a type with no rule counts in full. */
+export function contributionView(table, on) {
+  const isOriginal = (game) => game.provider === 'Originals';
+  const types = CONTRIBUTION_TYPES.filter(([, , gate]) => on(gate)).map(([key, label]) => ({ key, label, percent: table?.types?.[key] ?? 100 }));
+  const providers = on('casino') ? (table?.providers ?? []) : [];
+  const games = (table?.games ?? [])
+    .filter((game) => game.provider && on(isOriginal(game) ? 'originals' : 'casino'))
+    // `/play` opens a lobby uuid; an Original's ref is its code and an unnamed game has left the catalogue.
+    .map((game) => ({ ...game, href: game.provider && !isOriginal(game) ? `/play/games/${encodeURIComponent(game.ref)}` : null }));
+  return {
+    games,
+    types,
+    providers,
+    minSportsOdds: on('sports') ? table?.minSportsOdds : null,
+    onlyGames: types.every((type) => type.percent === 0) && providers.length === 0,
+  };
+}
+
 /** Claim what the gradual bonuses have unlocked so far — all of them, in one call. */
 export function useClaimUnlocked() {
   const client = useQueryClient();

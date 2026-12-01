@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthError, AuthShell, Spinner } from '@/components/layout/AuthShell';
 import { useAuth } from '@/auth/AuthProvider';
+import { isNewAccount, joinTeam } from '@/lib/affiliateJoin';
 import { api } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
-import { googleErrorMessage, takeGoogleNonce } from '@/lib/googleAuth';
+import { googleErrorMessage, takeGoogleNonce, takeGoogleReferral } from '@/lib/googleAuth';
 
 /** What the return trip brought: the code to trade, or why there is nothing to trade. */
 function readReturn() {
@@ -35,12 +36,14 @@ export function GoogleLogin() {
     if (!code || exchanged === code) return;
     exchanged = code;
     const nonce = takeGoogleNonce();
+    const referral = takeGoogleReferral();
     if (!nonce) {
       setError('Google sign-in did not complete. Please start again from this browser tab.');
       return;
     }
     api(ENDPOINTS.googleExchange, { method: 'POST', auth: false, body: { code, nonce } })
       .then(acceptSession)
+      .then((me) => (referral && isNewAccount(me) ? joinTeam(referral) : null))
       .then(() => navigate('/', { replace: true }))
       .catch((e) => setError(googleErrorMessage(e?.code, e?.message)));
   }, [code, acceptSession, navigate]);

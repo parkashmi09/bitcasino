@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, refreshSession } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
+import { joinTeam } from '@/lib/affiliateJoin';
 import { closeSportsbookSession } from '@/lib/sportsbookLaunch';
 import { tokenStore } from './tokenStore';
 import { bindSession } from '@/lib/socket';
@@ -151,6 +152,7 @@ export function AuthProvider({ children }) {
     try {
       const me = await api(ENDPOINTS.me);
       setUser((current) => ({ ...current, ...me }));
+      return { ...session.user, ...me };
     } catch {
       // The summary stands. A failure here is not a failed sign-in.
     }
@@ -195,6 +197,8 @@ export function AuthProvider({ children }) {
         body: fields,
       });
       const session = await login({ identifier: fields.username, password: fields.password });
+      // `register` puts the player on the referrer's team itself; this covers a join that failed there (409 otherwise).
+      if (fields.referredBy) await joinTeam(fields.referredBy);
       toast.success(`Welcome to ${brandName(readCachedBranding())}, ${fields.username}!`, { title: 'Account created' });
       return session;
     },

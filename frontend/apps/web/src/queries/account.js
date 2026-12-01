@@ -474,6 +474,17 @@ export function useProfileStats() {
   });
 }
 
+/** Lifetime wager, deposits and the active bonuses' wagering, in `currency` (the reward currency when it has no rate). */
+export function useProfileTurnover(currency) {
+  const { status } = useAuth();
+  return useQuery({
+    queryKey: queryKeys.account.turnover(currency),
+    queryFn: ({ signal }) => api(ENDPOINTS.profileTurnover, { query: { currency }, signal }),
+    enabled: status === 'authenticated',
+    staleTime: 60 * 1000,
+  });
+}
+
 /** Answers the updated profile; `AVATAR_LOCKED` carries the level it needs. */
 export function useSetAvatar() {
   return useMutation({

@@ -76,6 +76,9 @@ export const ENDPOINTS = {
   profile: `${USER}/profile`,
   // Lifetime play `{bets, wins, winRate, wagered: {usd}, biggestWin, favouriteGames, …}` (cached 60 s).
   profileStats: `${USER}/profile/stats`,
+  // `?currency=` (optional, the only key) → `{currency, totalWager, totalDeposit, required, wagered, remaining,
+  // progress (percent, null = nothing required), unrated: [codes]}`; refused to an agent's player.
+  profileTurnover: `${USER}/profile/turnover`,
   // `{avatarId}` — one of Admin → Avatars' pictures; 403 AVATAR_LOCKED above the player's VIP level.
   profileAvatar: `${USER}/profile/avatar`,
   // `{email, code, password}`: the code is a `change-email` OTP sent to the NEW address (`emailOtp`).
@@ -172,6 +175,8 @@ export const ENDPOINTS = {
   // whole downline with email addresses attached to anyone holding a code that
   // is meant to be public.
   affiliateTeam: `${USER}/affiliate/team`,
+  // `{referralCode}` puts the caller on that player's team; one team each (409 ALREADY_ON_TEAM).
+  affiliateJoin: `${USER}/affiliate/team/join`,
   affiliateRewards: `${USER}/affiliate/rewards`,
   // `{total, claimedTotal, currency}` waiting to be paid; claim-all pays every unclaimed tier and
   // commission row into the wallet and answers `{total, currency, count}` (409 NOTHING_TO_CLAIM).
@@ -465,7 +470,8 @@ export const ENDPOINTS = {
   ownerFeatures: `${ADMIN}/features/public`,
   // The OWNER panel's branding: name, title/meta, logo and square mark (`lib/branding.js`).
   branding: `${ADMIN}/branding/public`,
-  // The admin's notice sound (`data.soundUrl`) for lib/chime.js.
+  // The admin's notice sound (`data.soundUrl`) for lib/chime.js, and the push soft-ask's copy and timing
+  // `{enabled, title, text, allowLabel, laterLabel, trigger, delaySeconds, cooldownDays}`.
   pushPrompt: `${ADMIN}/push/prompt`,
   // The coins the owner and admin have on, in the site's order: `[{code, name, symbol, kind, image, networks, sort}]`.
   currenciesPublic: `${ADMIN}/currencies/public`,
@@ -634,6 +640,9 @@ export const ENDPOINTS = {
   firstDeposit: `${USER}/bonus/first-deposit`,
   // No feature gate. `{wageringLock, currency, balances, active, history}`.
   bonusBalance: `${USER}/bonus-balance`,
+  // Public: `{types: {slots, originals, live, sports}, providers: [{name, percent}], games: [{ref, name,
+  // provider, image, percent}], minSportsOdds}` — how much of a bet counts toward a locked bonus.
+  bonusContribution: `${USER}/bonus-balance/contribution`,
   // Claims every gradual bonus's unlocked part at once.
   bonusBalanceClaim: `${USER}/bonus-balance/claim`,
   // The deposit rollover, in USD: `{scope, multiplier, tasks: [{id, label, since, currency, basis,
