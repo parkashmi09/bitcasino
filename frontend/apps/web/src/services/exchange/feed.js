@@ -33,6 +33,11 @@ export async function getSportEvents(sid, { signal } = {}) {
   const body = await exchangeRequest('/cricket/all-data', {
     method: 'POST', json: { id: Number(sid) }, timeout: POLL_TIMEOUT_MS, signal,
   });
+  return parseSportBoard(body);
+}
+
+/** A cricket/all-data body (REST, or pushed by boardSocket.js) → { t1, t2, events }. */
+export function parseSportBoard(body) {
   const d = unwrapFeed(body) || {};
   const t1 = Array.isArray(d.t1) ? d.t1 : [];
   const t2 = Array.isArray(d.t2) ? d.t2 : [];

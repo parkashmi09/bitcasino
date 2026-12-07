@@ -1,7 +1,8 @@
 import React from 'react';
 import { usePolling } from './usePolling';
 import { useSharedSportsTree } from './sharedSportsTree';
-import { getSportEvents, getLatestEvents, getMatchHeader } from '../../services/exchange/feed';
+import { getSportEvents, getLatestEvents, getMatchHeader, parseSportBoard } from '../../services/exchange/feed';
+import { subscribeSportBoard } from '../../services/exchange/boardSocket';
 import { getMatchExposure, getOpenBets } from '../../services/exchange/positions';
 import { getBettingConfig } from '../../services/exchange/config';
 import { getStakeButtons, getOneClickButtons } from '../../services/exchange/stakes';
@@ -14,10 +15,47 @@ import { mapMatchExposures } from '../../utils/exchange/exposureMapping';
    undefined until the first answer for the current arguments — render the section's loading
    state on `data === undefined`, never on a length test. */
 
-/** Sport board, 5s. data: { t1, t2, events } (services/exchange/feed.js getSportEvents). */
+/** How long a push (board or heartbeat) counts as live; after that the 5 s HTTP poll takes over. */
+const BOARD_PUSH_FRESH_MS = 6000;
+
+/** Sport board. data: { t1, t2, events } (services/exchange/feed.js getSportEvents).
+    PUSHED first (boardSocket.js): while a board or heartbeat arrived < BOARD_PUSH_FRESH_MS ago the poll
+    answers from the pushed board instead of HTTP; a changed board is applied at once. The 5 s poll is
+    the fallback when the socket is down. */
 export function useSportsList(sid) {
-  const fetcher = React.useCallback((signal) => getSportEvents(sid, { signal }), [sid]);
-  return usePolling(fetcher, { intervalMs: 5000, enabled: sid != null && sid !== '', key: String(sid ?? '') });
+  const enabled = sid != null && sid !== '';
+  const push = React.useRef({ sid: null, board: null, at: 0 });
+  const refreshRef = React.useRef(null);
+  const fetcher = React.useCallback((signal) => {
+    const p = push.current;
+    if (p.sid === String(sid) && p.board && Date.now() - p.at < BOARD_PUSH_FRESH_MS) return Promise.resolve(p.board);
+    return getSportEvents(sid, { signal });
+  }, [sid]);
+  const result = usePolling(fetcher, { intervalMs: 5000, enabled, key: String(sid ?? '') });
+  React.useEffect(() => {
+    refreshRef.current = result.refresh;
+  });
+
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    push.current = { sid: String(sid), board: null, at: 0 };
+    return subscribeSportBoard({
+      sid,
+      onBoard: (m) => {
+        const p = push.current;
+        p.at = Date.now();
+        if (m.body && m.status === 200) {
+          p.board = parseSportBoard(m.body);
+          refreshRef.current?.();
+        }
+      },
+      onStatus: (up) => {
+        if (!up) push.current.at = 0;
+      },
+    });
+  }, [sid, enabled]);
+
+  return result;
 }
 
 const readLatest = (signal) => getLatestEvents({ signal });

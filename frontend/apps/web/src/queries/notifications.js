@@ -13,10 +13,11 @@ import { queryKeys } from './keys';
  * Same contract as hash-game-exchange `services/notification.js`: rows
  * `{id, title, body, type, read, createdAt}`; `POST /:id/read` and `/read-all`
  * are the only writes. A new row is pushed to the player's sockets as
- * `notificationsUnread`, so the bell re-reads then instead of only on its poll.
+ * `notificationsUnread` `{unread, notification?}`: the count is set from it, the list re-read only
+ * when it carries a new notice, and both re-read on a socket (re)connect. No poll.
  */
 
-const INBOX_POLL_MS = 60 * 1000;
+const INBOX_STALE_MS = 60 * 1000;
 
 /** A backend row as the notifications page draws it. The id stays a string (bigint on the wire). */
 export const toInboxItem = (row) => ({
@@ -33,9 +34,15 @@ export function useInbox({ enabled = true } = {}) {
 
   useEffect(() => {
     if (!enabled) return undefined;
-    return subscribe('notificationsUnread', () =>
-      client.invalidateQueries({ queryKey: queryKeys.account.notifications() }),
-    );
+    const offs = [
+      subscribe('notificationsUnread', (frame) => {
+        if (Number.isFinite(Number(frame?.unread))) client.setQueryData(queryKeys.account.unread(), { unread: Number(frame.unread) });
+        if (frame?.notification) client.invalidateQueries({ queryKey: queryKeys.account.notifications(), exact: true });
+      }),
+      // A push missed while down: the list and the count (a prefix of the list's key) again.
+      subscribe('connect', () => client.invalidateQueries({ queryKey: queryKeys.account.notifications() })),
+    ];
+    return () => offs.forEach((off) => off());
   }, [client, enabled]);
 
   return useQuery({
@@ -43,8 +50,7 @@ export function useInbox({ enabled = true } = {}) {
     queryFn: ({ signal }) => api(ENDPOINTS.notifications, { query: { limit: 50 }, signal }),
     select: (rows) => (Array.isArray(rows) ? rows : []).map(toInboxItem),
     enabled,
-    staleTime: INBOX_POLL_MS,
-    refetchInterval: enabled ? INBOX_POLL_MS : false,
+    staleTime: INBOX_STALE_MS,
     retry: false,
   });
 }

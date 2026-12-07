@@ -149,10 +149,8 @@ export function GatesProvider({ children }) {
   // now instead of waiting out the hour-long staleTime (hash `services/realtime.js` PUSHES).
   const queryClient = useQueryClient();
   useEffect(() => {
-    const refresh = () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.site.all });
-      refreshUser?.();
-    };
+    // Not `/me`: SYNC_STATE already carries it after these pushes; a lock is `accountUpdated` below.
+    const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.site.all });
     // An admin content save pushes `contentUpdated {scopes}` (backend common/contentPush.js): re-read
     // what is on screen for those modules. A coin switched on/off changes which balances answer.
     const onContent = (payload) => {

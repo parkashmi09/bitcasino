@@ -26,6 +26,7 @@ import {
   useOpenBets,
   useStakeButtons,
   useExchangeCurrency,
+  useSportsBalance,
 } from '../../../hooks/exchange';
 import {
   getScoreUrl,
@@ -95,7 +96,9 @@ export default function ExchangeMatchPage() {
   const [query] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { session, exposure } = useSession();
+  const { session } = useSession();
+  // The sports exposure and settlements come off the sports balance socket here (no ExchangeRail on this page).
+  const { exposure } = useSportsBalance({ userId: session?.userId ?? null });
   const signedIn = Boolean(session?.login) && isSignedIn();
 
   const mk = useMatchMarkets(gmid, sid);

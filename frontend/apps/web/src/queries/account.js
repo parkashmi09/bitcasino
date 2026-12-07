@@ -548,7 +548,8 @@ export function useBetRank(period, { enabled = true } = {}) {
   });
 }
 
-/** The whole inbox's unread total (`{unread}`); the list itself stops at 50 rows. */
+/** The whole inbox's unread total (`{unread}`); the list itself stops at 50 rows. Kept current by
+    the `notificationsUnread` push (queries/notifications.js useInbox), not a poll. */
 export function useUnreadCount({ enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.account.unread(),
@@ -556,7 +557,6 @@ export function useUnreadCount({ enabled = true } = {}) {
     select: (body) => Number(body?.unread) || 0,
     enabled,
     staleTime: 60 * 1000,
-    refetchInterval: enabled ? 60 * 1000 : false,
     retry: false,
   });
 }

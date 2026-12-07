@@ -2,6 +2,7 @@ import { io } from 'socket.io-client';
 import { request } from './site';
 import { SOCKET_BASE } from './site';
 import { announceUserDataChange } from './changeFeed';
+import { getAccessToken } from './site';
 
 /**
  * ─── Sports balance push (mssports socket) ───────────────────────────────────────────────
@@ -33,10 +34,14 @@ export const SPORTS_SOCKET_PATH = '/ws/sports/socket.io';
  * @returns {() => void} disconnect
  */
 export function connectBalanceSocket({ token, userId, onBalance, onStatus }) {
+  // The access token is renewed while the socket lives: every (re)connect hands over the current one.
+  const current = () => getAccessToken() || token;
+  // The 30 s safety resend repeats the same figures: only a change makes the page re-read its book.
+  let last = null;
   const socket = io(SOCKET_BASE || undefined, {
     path: SPORTS_SOCKET_PATH,
     transports: ['websocket'],
-    auth: { token },
+    auth: (cb) => cb({ token: current() }),
     forceNew: true,
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -46,8 +51,8 @@ export function connectBalanceSocket({ token, userId, onBalance, onStatus }) {
 
   // Fires on the first connect AND every reconnect, so the room and the 3s feed are re-armed.
   socket.on('connect', () => {
-    socket.emit('authenticate', { userId, token });
-    socket.emit('subscribeBalance', { token });
+    socket.emit('authenticate', { userId, token: current() });
+    socket.emit('subscribeBalance', { token: current() });
     onStatus?.(true);
   });
   socket.on('disconnect', () => onStatus?.(false));
@@ -57,13 +62,15 @@ export function connectBalanceSocket({ token, userId, onBalance, onStatus }) {
     if (!data || data.error) return;
     // A push to this socket's room or this socket itself; still compare ids when both are present.
     if (data.userId != null && userId != null && String(data.userId) !== String(userId)) return;
-    announceUserDataChange();
     const b = data.balance || {};
-    onBalance({
+    const next = {
       balance: b.inr_balance != null ? Number(b.inr_balance) : null,
       exposure: b.exposure != null ? Number(b.exposure) : null,
       at: data.timestamp ?? null,
-    });
+    };
+    if (last && (last.balance !== next.balance || last.exposure !== next.exposure)) announceUserDataChange();
+    last = next;
+    onBalance(next);
   });
 
   return () => {

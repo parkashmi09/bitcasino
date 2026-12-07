@@ -8,7 +8,8 @@ import { SPORTS_SOCKET_PATH } from './balanceSocket';
  * sports-service pushes a match page's board (backend modules/odds-events/sockets/oddsPush.mjs —
  * TENEXCH's odds push), through the gateway at `/ws/sports/socket.io`:
  *
- *   client → 'subscribeMatch' {gmid, sid}                 join the match's room (again on every reconnect)
+ *   client → 'subscribeMatch' {gmid, sid}                 join the match's room (again on every reconnect / tab shown)
+ *   client → 'unsubscribeMatch'                           leave it while the tab is hidden
  *   server → 'matchOdds' {gmid, sid, status, body, at}    the REST get-match-private-data reply, when it changed
  *   server → 'matchOdds' {gmid, sid, at}                  heartbeat (~2 s) while it did not
  *
@@ -30,8 +31,13 @@ export function connectOddsSocket({ gmid, sid, onOdds, onStatus }) {
     reconnectionDelayMax: 5000,
   });
 
+  // A hidden tab leaves the match room (no odds pushed to nobody); visible again joins it back.
+  const join = () => !document.hidden && socket.emit('subscribeMatch', { gmid, sid });
+  const onVisibility = () => socket.connected && (document.hidden ? socket.emit('unsubscribeMatch') : join());
+  document.addEventListener('visibilitychange', onVisibility);
+
   socket.on('connect', () => {
-    socket.emit('subscribeMatch', { gmid, sid });
+    join();
     onStatus?.(true);
   });
   socket.on('disconnect', () => onStatus?.(false));
@@ -41,5 +47,8 @@ export function connectOddsSocket({ gmid, sid, onOdds, onStatus }) {
     onOdds(m);
   });
 
-  return () => socket.disconnect();
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    socket.disconnect();
+  };
 }

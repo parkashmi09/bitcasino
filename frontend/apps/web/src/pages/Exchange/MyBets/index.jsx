@@ -6,6 +6,8 @@ import { EmptyPlaceholder } from '../../../components/exchange/site';
 import { Pagination } from '../../../components/exchange/site';
 import { usePolling, useExchangeCurrency } from '../../../hooks/exchange';
 import { getSportsBets } from '../../../services/exchange';
+import { BET_PLACED_EVENT } from '../../../services/exchange/bets';
+import { USER_DATA_CHANGED } from '../../../services/exchange/changeFeed';
 import { ExchangeAccountPage } from '../ExchangeFrame';
 import { marketLabel } from '../../Exchange/marketLabel';
 
@@ -127,8 +129,10 @@ export default function ExchangeMyBets() {
     [page, query, side, status],
   );
   const { data, error, refresh } = usePolling(fetcher, {
-    intervalMs: tab === 'settled' ? 0 : 10000,
+    // A bet or a settlement re-reads at once; the 30 s poll is the safety net.
+    intervalMs: tab === 'settled' ? 0 : 30000,
     key: `${filterKey}|${page}`,
+    refreshEvent: [BET_PLACED_EVENT, USER_DATA_CHANGED],
   });
 
   const rows = (data?.rows ?? []).filter((b) => (tab === 'settled' ? !b.isOpen : true));

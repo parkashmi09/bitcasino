@@ -147,8 +147,11 @@ export function useMatchMarkets(gmid, sid) {
     }, WATCHDOG_TICK_MS);
 
     const onVisibility = () => {
-      if (document.hidden) clearTimeout(timer);
-      else kick();
+      // Hidden: the odds socket left the match room, so the last push is stale — visible again reads once over HTTP.
+      if (document.hidden) {
+        clearTimeout(timer);
+        pushedAt = 0;
+      } else kick();
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', kick);

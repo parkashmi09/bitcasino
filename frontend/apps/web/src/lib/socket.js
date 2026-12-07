@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 import { tokenStore } from '@/auth/tokenStore';
+import { refreshSession } from './api';
 import { EVENTS, LITERAL_EVENTS, SERVICE_OF } from './socketEvents';
 
 /**
@@ -340,11 +341,18 @@ export function getSocket(service = 'user') {
      *
      * An empty object rather than `{token: undefined}` when signed out: the
      * server checks for the key's presence.
+     *
+     * An expired one (a reconnect after sleep) is refreshed first, as in hash realtime.js.
      */
     auth: (cb) => {
-      const token = tokenStore.getAccess();
-      boundTokens.set(service, token ?? null);
-      cb(token ? { token } : {});
+      const send = () => {
+        const token = tokenStore.getAccess();
+        boundTokens.set(service, token ?? null);
+        cb(token ? { token } : {});
+      };
+      const expiry = tokenStore.getExpiry();
+      if (tokenStore.getAccess() && expiry && expiry.getTime() < Date.now() + 30_000) refreshSession().finally(send);
+      else send();
     },
     withCredentials: true,
     // Poll first, then upgrade. A websocket-only client fails outright behind

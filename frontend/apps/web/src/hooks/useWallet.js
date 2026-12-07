@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
-import { getSocket, subscribe } from '@/lib/socket';
+import { subscribe } from '@/lib/socket';
 import { EVENTS } from '@/lib/socketEvents';
 import { useAuth } from '@/auth/AuthProvider';
 import { useGates } from '@/hooks/useGates';
@@ -336,13 +336,10 @@ export function useBalances() {
     const visible = () => {
       if (document.visibilityState === 'visible') reload();
     };
-    const socket = getSocket('user');
-    const offs = [subscribe(EVENTS.CREDIT, applyCredit), subscribe('accountUpdated', reload, 'user')];
-    socket.on('connect', reload);
+    const offs = [subscribe(EVENTS.CREDIT, applyCredit), subscribe('accountUpdated', reload, 'user'), subscribe('connect', () => reload())];
     document.addEventListener('visibilitychange', visible);
     return () => {
       offs.forEach((off) => off());
-      socket.off('connect', reload);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [session, reload]);
