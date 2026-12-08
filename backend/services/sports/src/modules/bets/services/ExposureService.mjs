@@ -8,10 +8,8 @@ init_TotalExposure();
 async function getUserTotalExposure(user_id) {
   const TotalExposure2 = (await Promise.resolve().then(() => (init_TotalExposure(), TotalExposure_exports))).default;
   const record = await TotalExposure2.findOne({ where: { user_id } });
-  if (record) {
-    return parseFloat(record.total_exposure);
-  }
-  return null;
+  // No row = the player has never had an open bet: 0, so every balance push carries exposure (the exchange badge showed "—").
+  return record ? parseFloat(record.total_exposure) : 0;
 }
 async function getexpossurebyid(user_id, match_id) {
   const { Op: Op16 } = await import("sequelize");
