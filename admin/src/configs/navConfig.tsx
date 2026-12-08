@@ -314,7 +314,10 @@ export const navItems: NavItem[] = [
 
       // Zip ke Main jaisa: Redeem Codes (Promotions se yahan) aur Turnover Report (direct users ka wager vs target).
       { icon: 'Ticket', label: 'Redeem Codes', href: '/redeem-codes', permission: 'reports:read', promotions: true, model: 'b2c' },
-      { icon: 'Activity', label: 'Turnover Report', href: '/turnover-report', permission: 'wallet:adjust', promotions: true, direct: true, model: 'b2c' }
+      { icon: 'Activity', label: 'Turnover Report', href: '/turnover-report', permission: 'wallet:adjust', promotions: true, direct: true, model: 'b2c' },
+
+      // `admin/user/wager`: the rollover multiplier (deposits × X) per player; users:read, writes users:write.
+      { icon: 'Target', label: 'Wager Requirement', href: '/wager', permission: 'users:read', direct: true, model: 'b2c' }
     ]
   },
   {
@@ -390,6 +393,9 @@ export const navItems: NavItem[] = [
       { icon: 'ChartColumn', label: 'Market Analysis', href: '/exchange/market-analysis', ownerFlag: 'sportsexchange', permission: 'reports:read' },
       { icon: 'Radio', label: 'Current Bets', href: '/exchange/reports/current-bets', ownerFlag: 'sportsexchange', permission: 'reports:read' },
       { icon: 'RotateCw', label: 'Turn Over', href: '/exchange/reports/turnover', ownerFlag: 'sportsexchange', permission: 'reports:read' },
+
+      // `admin/sports/bet-admin` reports (sports:read, tree-scoped): live ticker, bets by player, game report — tabs.
+      { icon: 'Activity', label: 'Bet reports', href: '/exchange/bet-reports', ownerFlag: 'sportsexchange', permission: 'sports:read' },
 
       // Zip me owner only. Casino Settlement nahi. Match / Fancy / Void Bets ek page pe tabs me.
       { icon: 'Gavel', label: 'Settlement', href: '/exchange/settlement', ownerFlag: 'sportsexchange', permission: 'sports:settle', direct: true },
@@ -492,6 +498,15 @@ export const navItems: NavItem[] = [
       { icon: 'History', label: 'Bet history', href: '/casino/bets', permission: 'reports:read', flag: 'casino' },
       { icon: 'ArrowBigUp', label: 'Vendor Priority', href: '/vendor-priority', permission: 'casino:read', flag: 'casino' },
       { icon: 'Gamepad2', label: 'Type Priority', href: '/type-priority', permission: 'casino:read', flag: 'casino' },
+
+      // Feed 2's own lobby curation and provider transactions; house level only, as the provider lists are not tree-scoped.
+      { icon: 'LayoutGrid', label: 'Casino feed 2', href: '/casino/feed-2', permission: 'casino:read', flag: 'casino', direct: true },
+
+      // Feed 1 free spins / vouchers: the backend refuses them to the agent tree (`promotions`).
+      { icon: 'Gift', label: 'Free spins & vouchers', href: '/casino/free-spins', permission: 'casino:read', flag: 'casino', promotions: true },
+
+      // In-house win counters (`admin/casino/house`): reports:read to view, config:write to change. House level.
+      { icon: 'Percent', label: 'House edge', href: '/casino/house-edge', permission: 'reports:read', flag: 'casino', direct: true },
     ]
   },
   {
@@ -531,6 +546,9 @@ export const navItems: NavItem[] = [
 
       // The device list and per-user history are users:read; sending (gated on the page) is config:write.
       { icon: 'Bell', label: 'Notifications', href: '/content/notifications', permission: ['users:read', 'config:write'], feature: 'notifications', direct: true },
+
+      // `admin/user/email/bulk`: users:write and the Super Admin level (its executives included).
+      { icon: 'Mail', label: 'Email players', href: '/content/email', permission: 'users:write', direct: true },
       {
         /*
          * OneSignal web push. Hidden when the owner left `push_notifications` out of the plan —

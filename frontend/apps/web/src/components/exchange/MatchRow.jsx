@@ -1,4 +1,9 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { ENDPOINTS } from '@/lib/endpoints';
+import { queryKeys } from '@/queries/keys';
 import OddsCell from './OddsCell';
 import { BetbyIcon, IconTv, MarketBadge } from './icons';
 import { cx, formatStartTime } from './utils';
@@ -8,6 +13,44 @@ const OUTCOMES = [
   ['draw', 'X'],
   ['away', '2'],
 ];
+
+/** `[homeLogo, awayLogo]` from `sports/team-logos/match`, null where no feed has one; any failure is no logos. */
+function useTeamLogos(match) {
+  // The feed's own time string: the backend reads it in the feed's zone, the browser's zone would shift it.
+  const start = match.stime ? String(match.stime) : undefined;
+  return useQuery({
+    queryKey: queryKeys.site.teamLogos(match.home, match.away, start),
+    queryFn: async ({ signal }) => {
+      const data = await api(ENDPOINTS.teamLogosMatch, {
+        query: { home: match.home, away: match.away, start },
+        auth: false,
+        signal,
+      });
+      return [data?.home?.logo ?? null, data?.away?.logo ?? null];
+    },
+    enabled: Boolean(match.home && match.away),
+    staleTime: Infinity,
+    retry: false,
+  }).data;
+}
+
+/** A team crest beside its name; a broken image removes itself. */
+function TeamLogo({ src }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      width={16}
+      height={16}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className="size-4 flex-none object-contain"
+    />
+  );
+}
 
 /** Width of one 1/X/2 back-lay pair — shared with InPlayList's column header. */
 export const PAIR_W = 'sm:w-[6.5rem]';
@@ -37,10 +80,18 @@ export const PAIR_W = 'sm:w-[6.5rem]';
 export default function MatchRow({ match, to, onOpen, onSelect, formatTime = formatStartTime, formatSize }) {
   const locked = match.status && !['ACTIVE', 'OPEN'].includes(String(match.status).toUpperCase());
 
+  const [homeLogo, awayLogo] = useTeamLogos(match) ?? [];
+
   const head = (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-sm font-semibold text-primary">{match.home}</span>
-      <span className="truncate text-sm font-semibold text-primary">{match.away}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <TeamLogo src={homeLogo} />
+        <span className="truncate text-sm font-semibold text-primary">{match.home}</span>
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <TeamLogo src={awayLogo} />
+        <span className="truncate text-sm font-semibold text-primary">{match.away}</span>
+      </span>
     </span>
   );
 

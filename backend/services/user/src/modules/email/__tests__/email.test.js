@@ -77,7 +77,7 @@ test('email and one-time codes', async (t) => {
     await models.UserOtps.destroy({ where: { email } });
     await models.User2fa.destroy({ where: { uid: String(uid) } });
     await models.Users.destroy({ where: { id: uid } });
-    await models.Users.create({ id: uid, name: `otp-${uid}`, email, password: 'x', status: 'active' });
+    await models.Users.create({ id: uid, name: `otp-${uid}`, email, password: 'x', status: 'active', ...(withTwoFactor ? { two_fa: 'SEALED', two_fa_status: true } : {}) });
     if (withTwoFactor) {
       await models.User2fa.create({ uid: String(uid), is_enabled: true, secret_key: 'SECRET123' });
     }
@@ -323,6 +323,12 @@ test('email and one-time codes', async (t) => {
     const row = await models.User2fa.findOne({ where: { uid: String(uid) }, raw: true });
     assert.equal(row.is_enabled, false);
     assert.equal(row.secret_key, null, 'and the secret is gone, not just the flag');
+
+    // The login reads the users row: it must no longer ask for the code, and withdrawals are frozen.
+    const user = await models.Users.findOne({ where: { id: uid }, raw: true });
+    assert.equal(user.two_fa_status, false);
+    assert.equal(user.two_fa, null);
+    assert.ok(new Date(user.withdraw_locked_until) > new Date());
 
     // The same code cannot authorise a second reset.
     await assert.rejects(

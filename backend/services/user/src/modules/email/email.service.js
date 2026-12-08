@@ -2,6 +2,9 @@
 
 const crypto = require('crypto');
 const { Op } = require('sequelize');
+
+/** The withdrawal freeze after a 2FA reset by email: the same 24 h as twofa.service's normal disable. */
+const TWOFA_RESET_WITHDRAW_FREEZE_MS = 24 * 60 * 60 * 1000;
 const { hashPassword, verifyPassword, isAgentTree } = require('@ibitplay/auth');
 const { visibleStaff } = require('../directory/playerScope');
 
@@ -328,14 +331,23 @@ class EmailService {
     const proven = await this.#consumeProof(this.#normaliseEmail(user.email), PURPOSE.RESET_2FA);
     if (!proven) throw E.OTP_INVALID();
 
-    const [changed] = await this.models.User2fa.update(
-      { is_enabled: false, secret_key: null },
-      // Conditional: only an ENABLED factor is disabled. Legacy updated
-      // unconditionally, so a second call reported success having done nothing.
-      { where: { uid: String(user.id), is_enabled: true } }
-    );
+    await this.db.transaction(async (transaction) => {
+      const [changed] = await this.models.User2fa.update(
+        { is_enabled: false, secret_key: null },
+        // Conditional: only an ENABLED factor is disabled. Legacy updated
+        // unconditionally, so a second call reported success having done nothing.
+        { where: { uid: String(user.id), is_enabled: true }, transaction }
+      );
 
-    if (!changed) throw E.TWOFA_NOT_ENABLED();
+      if (!changed) throw E.TWOFA_NOT_ENABLED();
+
+      // Login reads `users.two_fa_status` / `two_fa`, so clear them too (as the normal disable does), else the
+      // player is still asked for the lost code. Same 24 h withdrawal freeze as the normal disable.
+      await this.models.Users.update(
+        { two_fa: null, two_fa_status: false, withdraw_locked_until: new Date(Date.now() + TWOFA_RESET_WITHDRAW_FREEZE_MS) },
+        { where: { id: user.id }, transaction }
+      );
+    });
 
     this.logger?.warn({ userId: user.id }, 'Two-factor authentication reset by email verification');
 

@@ -13,7 +13,7 @@ import {
 } from '@/data/referral';
 import { cn } from '@/lib/cn';
 import { formatBalance } from '@/lib/format';
-import { useAffiliateUnclaimed, useClaimAffiliate, useSiteConfig } from '@/queries';
+import { useAffiliateHistory, useAffiliateUnclaimed, useClaimAffiliate, useSiteConfig } from '@/queries';
 import { useAuth } from '@/auth/AuthProvider';
 import { Brand } from '@/components/ui/Brand';
 import { withBrand } from '@/lib/branding';
@@ -560,7 +560,106 @@ function Statistics({ referrals, earned, currency, status }) {
         art="/images/refer/earned.png"
       />
       <UnclaimedRewards />
+      <RewardHistory />
     </section>
+  );
+}
+
+const HISTORY_KINDS = [
+  ['referral', 'Referral'],
+  ['commission', 'Commission'],
+];
+const HISTORY_PAGE = 10;
+
+/** Every referral reward, claimed or not, newest first (`affiliate/rewards/history`). */
+function RewardHistory() {
+  const { user } = useAuth();
+  const [kind, setKind] = useState('referral');
+  const [offset, setOffset] = useState(0);
+  const history = useAffiliateHistory({ kind, offset, limit: HISTORY_PAGE, enabled: Boolean(user) });
+  if (!user) return null;
+  const rows = history.data?.rows ?? [];
+  const total = Number(history.data?.total ?? 0);
+
+  return (
+    <div className="grid gap-3 rounded-i-sm border border-beerus px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-secondary text-xl leading-8 font-light text-bulma">Reward history</h3>
+        <div role="tablist" aria-label="Reward kind" className="flex gap-1 rounded-i-sm bg-goku p-1">
+          {HISTORY_KINDS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={kind === key}
+              onClick={() => {
+                setKind(key);
+                setOffset(0);
+              }}
+              className={cn(
+                'cursor-pointer rounded-i-sm px-3 py-1 text-sm transition-colors',
+                kind === key ? 'bg-gohan text-bulma' : 'text-trunks hover:text-bulma',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {history.isPending ? (
+        <p className="text-sm text-trunks">Loading…</p>
+      ) : history.isError ? (
+        <p className="text-sm text-trunks">Could not load your reward history.</p>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-trunks">No {kind} rewards yet.</p>
+      ) : (
+        <ul className="grid gap-2">
+          {rows.map((row) => (
+            <li key={row.id} className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0">
+                <span className="block truncate text-bulma">
+                  {row.member || (row.kind === 'commission' ? 'Commission' : 'Referral reward')}
+                </span>
+                <span className="text-xs text-trunks capitalize">
+                  {row.status}
+                  {row.createdAt && ` · ${new Date(row.createdAt).toLocaleDateString()}`}
+                </span>
+              </span>
+              <span className="shrink-0 text-bulma tabular-nums">
+                {formatBalance(row.amount)} {row.currency}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {total > HISTORY_PAGE && (
+        <div className="flex items-center justify-between gap-3 text-sm text-trunks">
+          <span className="tabular-nums">
+            {offset + 1}–{Math.min(offset + HISTORY_PAGE, total)} of {total}
+          </span>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - HISTORY_PAGE))}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={offset + HISTORY_PAGE >= total}
+              onClick={() => setOffset(offset + HISTORY_PAGE)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

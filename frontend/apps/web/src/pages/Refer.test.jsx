@@ -43,6 +43,7 @@ const claimAll = vi.fn();
 vi.mock('@/queries', () => ({
   useAffiliateUnclaimed: () => ({ isPending: false, data: { total: '12.50000000', currency: 'USDT' } }),
   useClaimAffiliate: () => ({ mutate: claimAll, isPending: false }),
+  useAffiliateHistory: () => ({ isPending: false, data: { total: 0, rows: [] } }),
   useSiteConfig: () => ({
     config: {
       raw: {

@@ -137,6 +137,7 @@ export function toLobbyMatch(ev, sid) {
     home: home || String(teamSecs[0]?.nat ?? '').trim(),
     away: away || String(teamSecs[1]?.nat ?? '').trim(),
     startTime: parseFeedTime(ev.stime),
+    stime: ev.stime, // raw feed time (IST wall clock) for the team-logo lookup
     inPlay: Boolean(ev.iplay),
     hasTv: Boolean(ev.tv),
     hasBookmaker: Boolean(ev.bm),

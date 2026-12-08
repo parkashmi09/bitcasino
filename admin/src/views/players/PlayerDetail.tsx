@@ -5,7 +5,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
-import { BanIcon, LockIcon, PencilIcon, ShieldAlertIcon, WalletIcon } from 'lucide-react'
+import { BanIcon, LockIcon, MailIcon, PencilIcon, ShieldAlertIcon, WalletIcon } from 'lucide-react'
 import { parseAsStringLiteral, useQueryState } from 'nuqs'
 
 import Can from '@/components/shared/Can'
@@ -37,6 +37,9 @@ import PlayerStatsTab from './PlayerStatsTab'
 import ResponsibleGamblingTab from './ResponsibleGamblingTab'
 import { BalanceSheetView } from './users/BalanceSheetDialog'
 import useReportMoney, { formatIn } from '@/components/shared/ReportMoney'
+import { EmailPlayerDialog } from './EmailPlayers'
+import WagerTab from './WagerTab'
+import WalletReconcile from './WalletReconcile'
 import WithdrawBlockAction, { BetLockedBadge, WithdrawBlockedBadge, type AccountLocks } from './WithdrawBlockAction'
 import type { PlayerRow } from './types'
 
@@ -426,12 +429,12 @@ const BalancesTab = ({ userId }: { userId: string }) => {
 }
 
 /** The tabs, in order; `?tab=` picks one, so `/users/<id>?tab=stats` links straight to it. */
-const TABS = ['wallet', 'bets', 'stats', 'logins', 'balances', 'bonuses', 'prefs', 'risk', 'responsible', 'sheet', 'transfers', 'notifications'] as const
+const TABS = ['wallet', 'bets', 'stats', 'logins', 'balances', 'wager', 'bonuses', 'prefs', 'risk', 'responsible', 'sheet', 'transfers', 'notifications'] as const
 
 type Tab = (typeof TABS)[number]
 
 const TAB_LABELS: Record<Tab, string> = {
-  wallet: 'Ledger', bets: 'Bets', stats: 'Stats', logins: 'Logins', balances: 'Balances', bonuses: 'Bonuses', prefs: 'Preferences',
+  wallet: 'Ledger', bets: 'Bets', stats: 'Stats', logins: 'Logins', balances: 'Balances', wager: 'Wager', bonuses: 'Bonuses', prefs: 'Preferences',
   risk: 'Risk', responsible: 'Responsible gambling', sheet: 'Balance sheet', transfers: 'Transfers', notifications: 'Notifications'
 }
 
@@ -440,7 +443,7 @@ const TAB_LABELS: Record<Tab, string> = {
  * needs): wallet history / balances are wallet:read, preferences config:read, responsible gambling
  * and notification history users:read. A tab the session cannot read is not offered at all.
  */
-const TAB_PERMISSION: Partial<Record<Tab, string>> = { wallet: 'wallet:read', balances: 'wallet:read', prefs: 'config:read', responsible: 'users:read', notifications: 'users:read' }
+const TAB_PERMISSION: Partial<Record<Tab, string>> = { wallet: 'wallet:read', balances: 'wallet:read', wager: 'users:read', prefs: 'config:read', responsible: 'users:read', notifications: 'users:read' }
 
 /** `GET admin/user/directory/:id` — the allow-listed columns of one player in the caller's tree (users:read). */
 type DirectoryPlayer = {
@@ -603,6 +606,16 @@ const ReportDetail = ({ id }: { id: string }) => {
                 <Locks userId={id} current={p.locks} invalidate={[['api', `admin/reports/players/${id}`], ['api', `admin/reports/players/${id}/status-stats`]]} />
                 <WithdrawBlockAction target={{ kind: 'user', id }} locks={p.locks} invalidate={[['api', `admin/reports/players/${id}`], ['api', `admin/reports/players/${id}/status-stats`]]} />
                 <EditPlayer player={p} />
+                {p.email && (
+                  <EmailPlayerDialog
+                    email={p.email}
+                    trigger={
+                      <Button variant='outline'>
+                        <MailIcon /> Email
+                      </Button>
+                    }
+                  />
+                )}
                 <ConfirmDialog
                   trigger={
                     <Button variant='destructive'>
@@ -681,6 +694,12 @@ const ReportDetail = ({ id }: { id: string }) => {
         </TabsContent>
         <TabsContent value='balances'>
           <BalancesTab userId={id} />
+          <Can permission='wallet:adjust'>
+            <WalletReconcile userId={id} />
+          </Can>
+        </TabsContent>
+        <TabsContent value='wager'>
+          <WagerTab userId={id} name={p?.name} />
         </TabsContent>
         <TabsContent value='prefs'>
           <PrefsTab userId={id} />

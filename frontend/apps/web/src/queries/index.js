@@ -103,6 +103,7 @@ export {
   useRaceRewards,
   useClaimRaceReward,
   useAffiliateUnclaimed,
+  useAffiliateHistory,
   useClaimAffiliate,
   usePromotions,
   usePromotion,

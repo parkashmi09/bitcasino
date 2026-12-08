@@ -348,6 +348,17 @@ export function useAffiliateUnclaimed({ enabled = true } = {}) {
   });
 }
 
+/** One kind's referral rewards, claimed or not, newest first: `{total, rows}`. */
+export function useAffiliateHistory({ kind = 'referral', offset = 0, limit = 10, enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.account.affiliateHistory(kind, offset),
+    queryFn: ({ signal }) => api(ENDPOINTS.affiliateRewardHistory, { query: { kind, limit, offset }, signal }),
+    enabled,
+    staleTime: 60 * 1000,
+    placeholderData: (previous) => previous,
+  });
+}
+
 /** Pays every unclaimed referral reward into the wallet; answers `{total, currency, count}`. */
 export function useClaimAffiliate() {
   const client = useQueryClient();
@@ -358,6 +369,7 @@ export function useClaimAffiliate() {
     retry: false,
     onSuccess: () => {
       client.invalidateQueries({ queryKey: queryKeys.account.affiliateUnclaimed() });
+      client.invalidateQueries({ queryKey: ['account', 'affiliate-history'] });
       refreshBalances();
     },
     onError: claimFailed,

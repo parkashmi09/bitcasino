@@ -320,6 +320,17 @@ export function useWagerTasks({ enabled = true } = {}) {
   });
 }
 
+/** The rollover as one figure: `{multiplier, locked, totalDeposited, target, wagered, remaining, met}` (USD). */
+export function useWagerProgress({ enabled = true } = {}) {
+  const { status } = useAuth();
+  return useQuery({
+    queryKey: queryKeys.rewards.wagerProgress(),
+    queryFn: ({ signal }) => api(ENDPOINTS.wagerProgress, { signal }),
+    enabled: enabled && status === 'authenticated',
+    staleTime: 30 * 1000,
+  });
+}
+
 /* ── Reload rewards ──────────────────────────────────────────────────── */
 
 const authed = (status, enabled) => enabled && status === 'authenticated';

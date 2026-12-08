@@ -16,6 +16,7 @@
 const USER = '/api/v1/user';
 const CASINO = '/api/v1/casino';
 const ADMIN = '/api/v1/admin';
+const SPORTS = '/api/v1/sports';
 
 export const ENDPOINTS = {
   // ── Auth ────────────────────────────────────────────────────────────
@@ -182,6 +183,15 @@ export const ENDPOINTS = {
   // commission row into the wallet and answers `{total, currency, count}` (409 NOTHING_TO_CLAIM).
   affiliateUnclaimed: `${USER}/affiliate/rewards/unclaimed`,
   affiliateClaimAll: `${USER}/affiliate/rewards/claim-all`,
+  // `?kind=referral|commission&limit&offset` → `{total, rows: [{id, kind, member, amount, currency,
+  // tier, claimed, createdAt, status: available|claimed|void}]}`, newest first.
+  affiliateRewardHistory: `${USER}/affiliate/rewards/history`,
+
+  // Public: `{available, connections, players, guests, scope}` — `available: false` means unknown, not zero.
+  presence: `${USER}/presence`,
+
+  // Public: `?home&away&start&sport` → `{home: {logo, matched}, away: {logo, matched}, event}`; logo null when no feed has it.
+  teamLogosMatch: `${SPORTS}/team-logos/match`,
 
   // ── Notifications (owner feature `notifications`) ───────────────────
   // The player's own inbox: rows `{id, title, body, type, read, createdAt}`, newest first.
@@ -648,6 +658,8 @@ export const ENDPOINTS = {
   // The deposit rollover, in USD: `{scope, multiplier, tasks: [{id, label, since, currency, basis,
   // target, wagered, remaining, status: in_progress|complete}]}` (no task before a deposit).
   wagerTasks: `${USER}/wager/tasks`,
+  // `{multiplier, locked, totalDeposited, target, wagered, remaining, met}` — the same rollover as one figure (USD).
+  wagerProgress: `${USER}/wager/progress`,
   // The Super Admin's loss-bonus terms and the last window: `{enabled, welcome, percent, maxBonus,
   // wagerMultiplier, currency, netLoss, bonus, state, period, claimExpiresAt}`; claim pays it once.
   lossBonus: `${USER}/loss-bonus`,

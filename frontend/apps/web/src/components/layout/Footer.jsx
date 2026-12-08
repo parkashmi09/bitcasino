@@ -11,6 +11,10 @@ import { useGates } from '@/hooks/useGates';
 import { OPERATOR_NOTICE, SITE_NAME } from '@/lib/site';
 import { brandName } from '@/lib/branding';
 import { useBranding } from '@/queries/siteConfig';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { ENDPOINTS } from '@/lib/endpoints';
+import { queryKeys } from '@/queries/keys';
 
 /**
  * Fat footer, laid out to the reference site's measurements.
@@ -253,6 +257,29 @@ function FooterLanguage() {
   );
 }
 
+/**
+ * "N online" (`GET /user/presence`, public, a count with no identities). The backend pushes no
+ * presence event, so it is re-read every 30 s. Hidden until it answers, on a failure, and on
+ * `available: false` (no socket server: unknown, not zero).
+ */
+function OnlineCount() {
+  const { data } = useQuery({
+    queryKey: queryKeys.site.presence(),
+    queryFn: ({ signal }) => api(ENDPOINTS.presence, { auth: false, signal }),
+    staleTime: 30 * 1000,
+    refetchInterval: 30 * 1000,
+    retry: false,
+  });
+  if (!data?.available) return null;
+  const count = Number(data.connections).toLocaleString('en-US');
+  return (
+    <p className="mt-5 flex items-center gap-2 text-sm leading-5 text-bulma" aria-label={`${count} online`}>
+      <span aria-hidden="true" className="size-2 rounded-full bg-roshi" />
+      <span className="tabular-nums">{count}</span> online
+    </p>
+  );
+}
+
 export function Footer() {
   const wide = useMediaQuery(UNFOLD_AT);
   const name = brandName(useBranding());
@@ -295,6 +322,7 @@ export function Footer() {
                   {paragraph.replaceAll(SITE_NAME, name)}
                 </p>
               ))}
+              <OnlineCount />
             </div>
 
             <div className="grid items-start gap-1 2xl:grid-flow-col 2xl:gap-3">

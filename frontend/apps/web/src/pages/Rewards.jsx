@@ -23,6 +23,7 @@ import {
   useReloadCalendar,
   useReloadRewards,
   useReloadSummary,
+  useWagerProgress,
   useWagerTasks,
 } from '@/queries/rewards';
 import { compareDecimal, formatBalance } from '@/lib/format';
@@ -230,6 +231,7 @@ export function Rewards() {
         </ul>
       )}
 
+      <WagerProgress />
       <WagerContribution currency={balance.data?.currency} />
       {bonusOn && <RewardTotals />}
       {history.length > 0 && <History rows={history} />}
@@ -399,6 +401,49 @@ function WagerCard({ task }) {
       </div>
       <p className="text-sm text-trunks">Withdrawals open once this is complete.</p>
     </Card>
+  );
+}
+
+/** The rollover as one figure (`GET /user/wager/progress`, USD); hidden before any deposit. */
+function WagerProgress() {
+  const { data } = useWagerProgress();
+  const target = Number(data?.target) || 0;
+  if (!(target > 0)) return null;
+  const width = data.met ? 100 : Math.min(100, Math.max(0, (Number(data.wagered) / target) * 100));
+
+  return (
+    <section className="grid max-w-[750px] gap-2 pt-4">
+      <h2 className="text-base font-medium text-bulma">Deposit wagering</h2>
+      <div className="grid gap-3 rounded-i-sm bg-gohan px-4 py-3 text-sm">
+        <dl className="grid gap-2">
+          {[
+            ['Deposited', `${formatBalance(data.totalDeposited)} USD`],
+            ['Multiplier', `${Number(data.multiplier)}×`],
+            ['Wagered', `${formatBalance(data.wagered)} / ${formatBalance(data.target)} USD`],
+            ['Left to wager', `${formatBalance(data.remaining)} USD`],
+          ].map(([label, value]) => (
+            <div key={label} className="flex items-baseline justify-between gap-3">
+              <dt className="text-trunks">{label}</dt>
+              <dd className="text-bulma tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <div
+          role="progressbar"
+          aria-label="Deposit wagering progress"
+          aria-valuenow={Math.round(width)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-2 overflow-hidden rounded-full bg-goku"
+        >
+          <div className="h-full rounded-full bg-piccolo" style={{ width: `${width}%` }} />
+        </div>
+        <p className="text-trunks">
+          {data.met ? 'Complete: your deposits are fully wagered.' : 'Withdrawals open once this is complete.'}
+          {data.locked && ' Held by support: playing does not clear it.'}
+        </p>
+      </div>
+    </section>
   );
 }
 
