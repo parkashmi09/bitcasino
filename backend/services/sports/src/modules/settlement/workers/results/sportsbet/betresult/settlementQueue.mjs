@@ -88,4 +88,4 @@ async function enqueueSettlementJob(b, declared, log2 = noopLog) {
   return { jobId: job.job_id, action: "created" };
 }
 
-export { WAKE_CHANNEL, wakeSettlement, enqueueSettlementJob };
+export { WAKE_CHANNEL, wakeSettlement, enqueueSettlementJob, getPublisher };

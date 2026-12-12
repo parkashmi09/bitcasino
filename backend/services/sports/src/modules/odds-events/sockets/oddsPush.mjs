@@ -59,10 +59,13 @@ function leave(socket) {
   socket.data.oddsRoom = null;
 }
 
-function subscribe(io, socket, data, read) {
+async function subscribe(io, socket, data, read, known) {
   const ids = cleanIds(data?.gmid, data?.sid);
   if (!ids) return;
   const room = roomOf(ids.sid, ids.gmid);
+  // A new room starts a provider poll: only for a match in the sports tree. Each socket holds at
+  // most one odds room (a new subscribe leaves the old one), so this also caps it per socket.
+  if (!watchers.has(room) && known && !await known(ids.gmid).catch(() => false)) return;
   if (socket.data.oddsRoom !== room) leave(socket);
   socket.join(room);
   socket.data.oddsRoom = room;
@@ -77,10 +80,11 @@ function subscribe(io, socket, data, read) {
   tick(io, room, fresh, read);
 }
 
-/** @param read (gmid, sid) => Promise<{ status, body }> — cricketController matchPrivateDataReply */
-var setupOddsPush = (io, { read }) => {
+/** @param read (gmid, sid) => Promise<{ status, body }> — cricketController matchPrivateDataReply
+ *  @param known (gmid) => Promise<boolean> — cricketController isKnownMatch; omitted = every match */
+var setupOddsPush = (io, { read, known }) => {
   io.on("connection", (socket) => {
-    socket.on("subscribeMatch", (data) => subscribe(io, socket, data, read));
+    socket.on("subscribeMatch", (data) => subscribe(io, socket, data, read, known));
     socket.on("unsubscribeMatch", () => leave(socket));
   });
 };

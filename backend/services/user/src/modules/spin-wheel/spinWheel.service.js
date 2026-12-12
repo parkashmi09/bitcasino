@@ -381,6 +381,8 @@ class SpinWheelService {
    */
   async spin({ userId }) {
     // The socket path (WHEELER) too, not only the HTTP route: no spins for an agent's player.
+    // Owner's plan too (routes use requireFeature('spin_wheel'); the WHEELER socket does not).
+    await entitlements.assertFeatureEntitled('spin_wheel');
     await assertPlayerCapability(userId, 'promotions');
     const config = await this.getConfig();
     if (!config?.isActive) throw errors.DISABLED();

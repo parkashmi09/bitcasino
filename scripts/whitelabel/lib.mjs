@@ -432,7 +432,13 @@ export function vhosts(wl, ports, { ssl = true, server = 'nginx', site, geoBlock
     };
   }
   return {
-    [wl.site_domain]: vhost(wl.site_domain, player.routes, { ssl, files: player.files, geoBlock }),
+    [wl.site_domain]: vhost(wl.site_domain, player.routes, {
+      ssl,
+      files: player.files,
+      geoBlock,
+      // No framing of the player site (clickjacking); vercel.json headers do not apply under nginx.
+      extra: ['add_header X-Frame-Options DENY always;', `add_header Content-Security-Policy "frame-ancestors 'none'" always;`],
+    }),
     [wl.admin_domain]: vhost(wl.admin_domain, [['/owner', ports.ownerPanel], ['/', ports.siteAdmin]], {
       ssl,
       geoBlock,

@@ -120,6 +120,8 @@ setInterval(() => {
   for (const cache of [privateDataCache, boardCache, gameDetailCache]) {
     for (const [key, entry] of cache) if (entry.at < cutoff) cache.delete(key);
   }
+  const probeCutoff = Date.now() - PROBE_TTL_MS;
+  for (const [key, entry] of scoreProbeCache) if (entry.at < probeCutoff) scoreProbeCache.delete(key);
 }, 60 * 1e3).unref();
 var CricketService = {
   // fetchCricketData: async (id) => {
@@ -231,18 +233,6 @@ var CricketService = {
       throw err;
     }
   },
-  GetallSportsdata: async () => {
-    const key = `all_sports_data`;
-    const all = await getCachedData(key, async () => {
-      const response = await axios.get(`${BASE_URL}/allSportid`, {
-        headers: { Accept: "*/*" },
-        params: { key: API_KEY },
-        timeout: 6e3
-      });
-      return response?.data?.data;
-    });
-    return Array.isArray(all) ? all.filter((s) => !isHiddenSport(s?.sid ?? s?.etid ?? s?.id)) : all;
-  },
   // GetMatchPrivateData: async (gmid, sid) => {
   //   // console.log("======>>>>fetch match private data for id : "+ sid+", gmid : "+gmid);
   //   if (!gmid || !sid) {
@@ -309,20 +299,6 @@ var CricketService = {
       return response.data;
     });
   },
-  fetchLiveStream: async (gmid) => {
-    if (!gmid) {
-      throw new Error("Game ID is required to fetch live stream data");
-    }
-    const key = `live_stream_${gmid}`;
-    return await getCachedData(key, async () => {
-      const response = await axios.get(`${BASE_URL}/tv_url`, {
-        headers: { Accept: "*/*" },
-        params: { gmid, key: API_KEY },
-        timeout: 6e3
-      });
-      return response.data;
-    });
-  },
   fetchScoreCard: async (gmid, sid) => {
     if (!gmid) {
       throw new Error("gmid is required to fetch scorecard");
@@ -377,57 +353,6 @@ var CricketService = {
       });
       return response.data;
     });
-  },
-  GetResult: async (sid, event_id, event_name, market_id, market_name) => {
-    if (!sid) {
-      throw new Error("sid is required");
-    } else if (!event_id || !event_name || !market_id || !market_name) {
-      throw new Error(
-        "Event ID, Event Name, Market ID, Market Name and Market Type are required"
-      );
-    }
-    const payload = {
-      event_id,
-      event_name,
-      market_id,
-      market_name
-    };
-    try {
-      const response = await axios.post(
-        `${BASE_URL}/get-result`,
-        // no such endpoint is available in api , neeed to modify this one 
-        payload,
-        {
-          headers: {
-            Accept: "*/*",
-            "Content-Type": "application/json"
-          },
-          params: {
-            sid,
-            key: API_KEY
-          }
-        }
-      );
-      return response.data;
-    } catch (error) {
-      if (axios.isAxiosError(error)) {
-        console.error("\u274C Axios error :", {
-          message: error.message,
-          status: error.response?.status,
-          data: error.response?.data
-        });
-        throw new Error(
-          error.response?.data?.message || `Request failed with status ${error.response?.status}`
-        );
-      } else {
-        console.error("\u274C Unknown error ", error);
-        throw new Error("An unexpected error occurred.");
-      }
-    }
-  },
-  getAllSportsBets: async () => {
-    const bets = await SportsBet_default.findAll();
-    return bets;
   },
   /**
    * A user's own sports bets, filtered by settlement state.
@@ -508,12 +433,6 @@ var CricketService = {
         total_stake: Number(totalStake || 0)
       }
     };
-  },
-  getWinsByUserId: async (user_id) => {
-    const fanWins = await FanWin_default.findAll({ where: { user_id } });
-    const marketWins = await MarketWin_default.findAll({ where: { user_id } });
-    const allWins = [{ marketWins }, { fanWins }];
-    return allWins;
   }
 };
 var CricketService_default = CricketService;

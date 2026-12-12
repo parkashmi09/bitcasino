@@ -79,7 +79,7 @@ function register({ on, deps }) {
 
         return ok(await service.spin({ userId: context.userId }));
       } catch (error) {
-        if (error.code?.startsWith('SPIN_')) return refuse(error);
+        if (error.code?.startsWith('SPIN_') || error.code === 'NOT_ENTITLED') return refuse(error);
         throw error;
       }
     },

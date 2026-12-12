@@ -31,7 +31,6 @@ function verifyToken({ config, logger }) {
     try {
       const payload = tokens.verify(raw, TOKEN_TYPES.ACCESS);
       req.headers['x-user-id'] = String(payload.sub);
-      if (payload.sid) req.headers['x-session-id'] = String(payload.sid);
       if (payload.role) req.headers['x-roles'] = String(payload.role);
       req.identity = { kind: 'player', id: payload.sub };
       return next();

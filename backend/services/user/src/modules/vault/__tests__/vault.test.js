@@ -323,6 +323,21 @@ test('vault', async (t) => {
     assert.equal(second.accruedDeposits, 0);
   });
 
+  await t.test('daily interest reaches deposits past the batch limit', async () => {
+    const uid = newUid();
+    await seed(uid, '1000');
+    const a = await vault.transferIn({ userId: uid, coin: 'INR', amount: '365', lockPeriod: 't30' });
+    const b = await vault.transferIn({ userId: uid, coin: 'INR', amount: '366', lockPeriod: 't30' });
+
+    // A batch of one used to stop at the first deposit; paging by id reaches the second.
+    await vault.accrueDailyInterest({ limit: 1 });
+
+    for (const deposit of [a, b]) {
+      const history = await connection.models.VaultInterestHistory.count({ where: { deposit_id: deposit.depositId } });
+      assert.equal(history, 1);
+    }
+  });
+
   await t.test('early withdrawal forfeits interest and applies a principal penalty', async () => {
     await connection.models.VaultLockRate.update(
       { early_penalty_rate: '10' },

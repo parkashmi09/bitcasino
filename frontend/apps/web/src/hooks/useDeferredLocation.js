@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ROUTE_TRANSITION_MS } from '@/components/layout/RouteProgress';
 
@@ -39,7 +39,8 @@ export function useDeferredLocation() {
     if (committedKey.current === key) return undefined;
 
     const id = window.setTimeout(() => {
-      setDisplay(realLocation);
+      // A transition: a lazy page chunk still loading keeps the current page on screen, not a blank fallback.
+      startTransition(() => setDisplay(realLocation));
       committedKey.current = key;
     }, ROUTE_TRANSITION_MS);
 

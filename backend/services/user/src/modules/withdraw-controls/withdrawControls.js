@@ -1,6 +1,7 @@
 'use strict';
 
 const { money, defineErrors } = require('@ibitplay/common');
+const { assertPlayerVisible, visibleUserIds } = require('../directory/playerScope');
 
 /**
  * Withdrawal controls (owner, 2026-11-24): an auto-send limit and per-player caps.
@@ -228,16 +229,21 @@ function createWithdrawControls(deps) {
     return { currency: c, removed: true };
   }
 
-  async function listPlayers({ userId, limit = 50, offset = 0 } = {}) {
-    const where = userId ? 'WHERE p.user_id = :uid' : '';
+  async function listPlayers({ userId, limit = 50, offset = 0 } = {}, staffId) {
+    // Security (M11): only players in the caller's own staff tree (null = sees all).
+    const ids = await visibleUserIds(deps, staffId);
+    if (ids && !ids.length) return { total: 0, rows: [] };
+    const where = [userId ? 'p.user_id = :uid' : null, ids ? 'p.user_id IN (:ids)' : null].filter(Boolean);
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await query(
       `SELECT p.*, u.name AS username FROM player_withdraw_limits p
-         LEFT JOIN users u ON u.id = p.user_id ${where}
+         LEFT JOIN users u ON u.id = p.user_id ${whereSql}
         ORDER BY p.updated_at DESC LIMIT :limit OFFSET :offset`,
-      { uid: userId ? String(userId) : null, limit, offset }
+      { uid: userId ? String(userId) : null, ids, limit, offset }
     );
-    const [{ total }] = await query(`SELECT COUNT(*)::int AS total FROM player_withdraw_limits p ${where}`, {
+    const [{ total }] = await query(`SELECT COUNT(*)::int AS total FROM player_withdraw_limits p ${whereSql}`, {
       uid: userId ? String(userId) : null,
+      ids,
     });
     return { total, rows: rows.map(playerOut) };
   }
@@ -246,6 +252,7 @@ function createWithdrawControls(deps) {
     const c = cur(currency);
     const [user] = await query('SELECT id FROM users WHERE id = :uid', { uid: String(userId) });
     if (!user) throw errors.CONTROLS_PLAYER_NOT_FOUND({ userId: String(userId) });
+    await assertPlayerVisible(deps, staffId, userId);
     const [row] = await query(
       `INSERT INTO player_withdraw_limits (user_id, currency, daily_count, daily_amount, max_single, auto_allowed, note, updated_by, updated_at)
        VALUES (:uid, :c, :dailyCount, :dailyAmount, :maxSingle, :autoAllowed, :note, :by, now())
@@ -269,6 +276,7 @@ function createWithdrawControls(deps) {
 
   async function removePlayer(userId, currency, staffId) {
     const c = cur(currency);
+    await assertPlayerVisible(deps, staffId, userId);
     await query('DELETE FROM player_withdraw_limits WHERE user_id = :uid AND currency = :c RETURNING user_id', {
       uid: String(userId),
       c,

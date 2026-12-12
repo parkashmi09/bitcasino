@@ -14,8 +14,8 @@ const { mssports } = require('../../lib/mssports');
  *  server → 'sportBoard' {sid, status, body, at}       the REST cricket/all-data reply
  */
 function setupOddsSocket(io) {
-  const { setupOddsPush, matchPrivateDataReply, setupBoardPush, sportBoardReply } = mssports();
-  setupOddsPush(io, { read: matchPrivateDataReply });
+  const { setupOddsPush, matchPrivateDataReply, isKnownMatch, setupBoardPush, sportBoardReply } = mssports();
+  setupOddsPush(io, { read: matchPrivateDataReply, known: isKnownMatch });
   setupBoardPush(io, { read: sportBoardReply });
 }
 

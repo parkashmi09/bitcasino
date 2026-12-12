@@ -6,8 +6,8 @@
  * The sportsbook code exported from TENEXCH is ES modules (`.mjs`) and is kept that way — moved,
  * not rewritten. This service is CommonJS; Node loads the one from the other with `require()`.
  *
- * Loading the core has the side effects it had in TENEXCH: it defines the Sequelize models, opens
- * Redis and schedules the bet-limit cleanup cron. `index.js` loads it at boot. Route factories go
+ * Loading the core has the side effects it had in TENEXCH: it defines the Sequelize models and opens
+ * Redis. (The bet-limit cleanup is a sports-worker job — modules/sports-config/index.js.) `index.js` loads it at boot. Route factories go
  * through `lazy()` so that building a router (tools/verify-modules.js, tests) loads nothing.
  */
 

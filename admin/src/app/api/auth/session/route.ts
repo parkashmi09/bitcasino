@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 
 import { serverConfig } from '@/configs/site'
+import { rejectCrossSite } from '@/lib/auth/sameOrigin'
 import { writeSessionToken } from '@/lib/auth/session'
 
 export const dynamic = 'force-dynamic'
@@ -11,6 +12,10 @@ export const dynamic = 'force-dynamic'
  * here; it is stored only after the platform accepts it, so this cannot plant an arbitrary cookie.
  */
 export async function POST(req: NextRequest) {
+  const refused = rejectCrossSite(req)
+
+  if (refused) return refused
+
   const body = (await req.json().catch(() => ({}))) as { token?: unknown }
   const token = typeof body.token === 'string' ? body.token : ''
 

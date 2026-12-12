@@ -13,9 +13,7 @@
     "@ibitplay/common": "1.0.0",
     "@ibitplay/db": "1.0.0",
     "express": "^4.21.2",
-    "multer": "^2.2.0",
     "pdfkit": "^0.19.1",
-    "sequelize": "^6.37.5",
-    "zod": "^4.6.7"
+    "sequelize": "^6.37.5"
   }
 }

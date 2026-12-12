@@ -15,6 +15,7 @@ const { resolveReferrerOwner, referralLinkFor } = require('./referrerResolver');
 const { createRewardMoney, USD_CODES } = require('../../lib/rewardMoney');
 const { notifyPlayer, notifyBonus, afterBonus } = require('../notifications/notifyPlayer');
 const { settleItem } = require('../wager/stakeShare');
+const { assertPlayerVisible } = require('../directory/playerScope');
 
 /**
  * The referral programme: teams, rewards, and unlocking them.
@@ -57,6 +58,7 @@ class AffiliateService {
     this.db = db;
     this.logger = logger;
     this.config = config;
+    this.deps = deps;
     this.wallet = new WalletService(deps);
     this.settings = affiliateSettings(deps);
     /** The site's ONE reward currency, and USD → reward conversion. */
@@ -1135,9 +1137,12 @@ class AffiliateService {
   }
 
   /** @legacy POST /affiliate/rewards/record — staff only; this creates a payable. */
-  async recordReward({ ownerName, memberName, referralCode, amount, coin }) {
+  async recordReward({ staff, ownerName, memberName, referralCode, amount }) {
+    // Security (audit money #2): always the site's reward currency, never a staff-chosen coin.
     const defaultCoin = await this.rewardMoney.currency();
     const ownerId = await this.#ownerIdFor({ ownername: ownerName, referalCode: referralCode });
+    // The payee must be in the caller's tree (an unresolved owner is nobody's).
+    await assertPlayerVisible(this.deps, staff?.id, ownerId ?? '');
     // Affiliate sirf direct users ka: owner ya member child user ho to reward nahi.
     if (ownerId) await assertPlayerCapability(ownerId, 'promotions');
     const memberRow = memberName ? await this.models.Users.findOne({ where: { name: memberName }, attributes: ['id'], raw: true }) : null;
@@ -1151,7 +1156,7 @@ class AffiliateService {
       membername: memberName,
       referalCode: referralCode,
       amount,
-      coin: coin ?? defaultCoin,
+      coin: defaultCoin,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

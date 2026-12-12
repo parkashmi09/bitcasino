@@ -494,28 +494,42 @@ class VaultService {
     const dayStart = startOfToday();
     const dayEnd = startOfTomorrow();
 
-    const deposits = await this.models.VaultPro.findAll({
-      // Security (M6): a fixed-term deposit stays status='active' after maturity until it is withdrawn.
-      // Interest must stop at endTime, or a matured deposit keeps compounding at the locked rate.
-      where: { status: 'active', vaultBalance: { [Op.gt]: 0 }, endTime: { [Op.gt]: dayStart } },
-      order: [['id', 'ASC']],
-      limit,
-      raw: true,
-    });
-
     let accruedDeposits = 0;
     let totalInterestMinor = 0n;
+    let scanned = 0;
+    let afterId = 0;
 
-    for (const deposit of deposits) {
-      const credited = await this.#accrueDepositForDay(deposit.id, dayStart, dayEnd);
-      if (credited) {
-        accruedDeposits += 1;
-        totalInterestMinor += money.toMinor(credited);
+    // Page by id: a fixed first-N batch would starve every deposit past the limit forever.
+    for (;;) {
+      const deposits = await this.models.VaultPro.findAll({
+        // Security (M6): a fixed-term deposit stays status='active' after maturity until it is withdrawn.
+        // Interest must stop at endTime, or a matured deposit keeps compounding at the locked rate.
+        where: {
+          id: { [Op.gt]: afterId },
+          status: 'active',
+          vaultBalance: { [Op.gt]: 0 },
+          endTime: { [Op.gt]: dayStart },
+        },
+        order: [['id', 'ASC']],
+        limit,
+        raw: true,
+      });
+
+      for (const deposit of deposits) {
+        const credited = await this.#accrueDepositForDay(deposit.id, dayStart, dayEnd);
+        if (credited) {
+          accruedDeposits += 1;
+          totalInterestMinor += money.toMinor(credited);
+        }
       }
+
+      scanned += deposits.length;
+      if (deposits.length < limit) break;
+      afterId = deposits[deposits.length - 1].id;
     }
 
     return {
-      scanned: deposits.length,
+      scanned,
       accruedDeposits,
       totalInterest: money.toDecimalString(totalInterestMinor),
     };

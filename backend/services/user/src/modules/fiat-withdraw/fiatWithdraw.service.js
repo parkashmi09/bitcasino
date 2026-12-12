@@ -15,7 +15,7 @@ const { withdrawalNotice } = require('../notifications/notices');
 const { PlayerBonusService } = require('../player-bonuses/playerBonus.service');
 const { createWithdrawRequirements } = require('../withdraw-requirements/withdrawRequirements');
 const { createWithdrawControls } = require('../withdraw-controls/withdrawControls');
-const { withChannel, assertPlayerVisible } = require('../directory/playerScope');
+const { withChannel, assertPlayerVisible, ownerWhere } = require('../directory/playerScope');
 
 /** Thrown inside the request transaction to roll back a double submit's row. */
 class ReplayedRequest extends Error {}
@@ -234,9 +234,11 @@ class FiatWithdrawService {
   }
 
   /** @legacy GET /getFiatWithdrawData */
-  async listAll({ status, userId, currency, channel, limit, offset }) {
+  async listAll({ status, userId, currency, channel, limit, offset }, staff) {
+    // Security (M11): only players in the caller's own staff tree (owner/root sees all).
+    const scope = await ownerWhere(this.deps, staff?.id, 'uid', userId);
     const result = await this.models.FiatWithdrawals.findAndCountAll({
-      where: withChannel({ ...(status ? { status } : {}), ...(userId ? { uid: userId } : {}), ...(currency ? { currency } : {}) }, 'uid', channel),
+      where: withChannel({ ...(status ? { status } : {}), ...scope, ...(currency ? { currency } : {}) }, 'uid', channel),
       order: [['id', 'DESC']],
       limit,
       offset,

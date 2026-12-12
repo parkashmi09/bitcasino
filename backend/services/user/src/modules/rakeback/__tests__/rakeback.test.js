@@ -226,6 +226,18 @@ test('rakeback', async (t) => {
     assert.strictEqual(Number(await accruedOf(userId)), 0);
   });
 
+  await t.test('two claims of the same amount in one minute both pay', async () => {
+    const userId = await seed('0', '0');
+
+    await service.accrue({ userId, amount: '2.50', source: 'jsgames-v2', ref: newRef() });
+    await service.claim({ userId });
+    await service.accrue({ userId, amount: '2.50', source: 'jsgames-v2', ref: newRef() });
+    await service.claim({ userId });
+
+    // The old minute-bucketed key replayed the second claim: accrual zeroed, nothing paid.
+    assert.strictEqual(Number(await balanceOf(userId)), 5);
+  });
+
   // ── The claim ─────────────────────────────────────────────────────────
 
   await t.test('a claim pays the accrual and zeroes it', async () => {

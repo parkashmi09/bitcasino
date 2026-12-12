@@ -113,6 +113,11 @@ class PspService {
     audit.currency = record.currency;
 
     if (record.settled) {
+      // A whitelabel deposit failed here that the provider now says was paid: nobody was credited. Alert, never silent.
+      if (record.wl && record.status === 'failed' && parsed.status === PSP_STATUS.SUCCESS) {
+        this.logger?.error({ provider: providerName, reference: parsed.reference, whitelabelId: record.wl.whitelabelId, amount: record.amount }, 'WHITELABEL DEPOSIT PAID AFTER FAIL — order is failed but the provider reports success; manual credit required');
+        return { status: 'ok', duplicate: true, conflict: true, reference: parsed.reference };
+      }
       // Already done. Tell the provider it succeeded so it stops retrying.
       this.logger?.info({ provider: providerName, reference: parsed.reference }, 'Duplicate callback ignored');
       return { status: 'ok', duplicate: true, reference: parsed.reference };
@@ -337,6 +342,12 @@ class PspService {
     // ── A whitelabel's payout: settle it here, its copy finishes it (refund on failure). ──
     if (payout.wl) {
       const status = parsed.status === PSP_STATUS.SUCCESS ? 'success' : 'failed';
+      // Security (M1): a failed order (the copy refunded it) now reported paid => player keeps both. Alert.
+      if (status === 'success' && payout.refunded) {
+        this.logger?.error({ provider: providerName, reference: parsed.reference, whitelabelId: payout.wl.whitelabelId, amount: payout.amount }, 'WHITELABEL PAYOUT PAID AFTER FAIL — the copy refunded AND the provider paid; manual clawback required');
+        await this.#record(audit, { accepted: true, amount: payout.amount });
+        return { status: 'ok', settled: true, conflict: true, reference: parsed.reference };
+      }
       await hubOrders.settle(this.db, payout.wl.id, status);
       await this.#record(audit, { accepted: true, amount: payout.amount });
       this.logger?.info({ provider: providerName, reference: parsed.reference, whitelabelId: payout.wl.whitelabelId, status }, 'Whitelabel payout settled');

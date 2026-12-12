@@ -16,17 +16,25 @@ function connect(handshakeToken) {
 
 test("socket 'authenticate' joins only the verified token's own user room", async () => {
   const { setupSocketHandlers } = await import('../socketHandler.mjs');
-  const token = new TokenService(config).signAccessToken({ userId: 42, sessionId: 's1' });
+  const tokens = new TokenService(config);
+  const token = tokens.signAccessToken({ userId: 42, sessionId: 's1' });
+  const revoked = tokens.signAccessToken({ userId: 43, sessionId: 's2' });
+  // Stands in for verifyPlatformToken: signature check plus a revoked session.
+  const verify = async (t) => {
+    const claims = tokens.verify(t);
+    if (claims.sid === 's2') throw new Error('SESSION_REVOKED');
+    return { user_id: Number(claims.sub) };
+  };
 
   const own = connect(token);
-  setupSocketHandlers(own.io);
-  own.handlers.authenticate({ userId: 7, token }); // payload id is ignored
+  setupSocketHandlers(own.io, { verify });
+  await own.handlers.authenticate({ userId: 7, token }); // payload id is ignored
   assert.deepStrictEqual(own.rooms, ['user_42']);
 
-  for (const bad of [{ userId: 7 }, { userId: 7, token: 'forged' }]) {
+  for (const bad of [{ userId: 7 }, { userId: 7, token: 'forged' }, { userId: 43, token: revoked }]) {
     const c = connect(undefined);
-    setupSocketHandlers(c.io);
-    c.handlers.authenticate(bad);
+    setupSocketHandlers(c.io, { verify });
+    await c.handlers.authenticate(bad);
     assert.deepStrictEqual(c.rooms, []);
   }
 });

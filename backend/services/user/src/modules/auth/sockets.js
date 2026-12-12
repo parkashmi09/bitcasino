@@ -2,7 +2,10 @@
 
 const { EVENTS, PLATFORM_EVENTS, AUDIENCE } = require('@ibitplay/socket');
 
+const { ValidationError } = require('@ibitplay/common');
+
 const errors = require('./auth.errors');
+const v = require('./auth.validators');
 const { AuthService } = require('./auth.service');
 /**
  * Enrolment lives in the `twofa` module, which owns the secret and its
@@ -305,22 +308,19 @@ function register({ on, deps }) {
     handle: async (payload, context) => {
       const { username, password, email, phone, refree, country } = payload ?? {};
       try {
-        const created = await service.register(
-          {
-            username: String(username ?? '').trim(),
-            password: String(password ?? ''),
-            email: String(email ?? '').trim().toLowerCase(),
-            phone: phone ? String(phone).trim() : null,
-            referredBy: refree ? String(refree).trim() : null,
-            country: country ? String(country).trim() : null,
-          },
-          { ip: context.ip, userAgent: context.userAgent }
-        );
+        // The same body schema as POST /auth/register (validate(v.register)): password floor,
+        // username charset, email/phone shape. Empty boxes are "not given", as over HTTP.
+        const body = { username, password, email, phone, country, referredBy: refree };
+        for (const key of Object.keys(body)) if (body[key] === undefined || body[key] === null || body[key] === '') delete body[key];
+        const parsed = v.register.body.safeParse(body);
+        if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Validation failed');
+
+        const created = await service.register(parsed.data, { ip: context.ip, userAgent: context.userAgent });
 
         // No password in the reply.
         return ok({ uid: String(created.id), name: created.name, error: false });
       } catch (error) {
-        if (error.code?.startsWith('AUTH_') || error.code === 'REGION_RESTRICTED') return { ...refuse(error), error: error.message };
+        if (error.code?.startsWith('AUTH_') || error.code === 'REGION_RESTRICTED' || error.code === 'VALIDATION_ERROR') return { ...refuse(error), error: error.message };
         throw error;
       }
     },

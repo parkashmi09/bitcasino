@@ -212,7 +212,9 @@ async function ownerApi(request, method, body) {
 
 async function ownerApiLogin(request) {
   const res = await request.post(`${URLS.owner}/api/auth/login`, {
-    data: { username: CREDS.ownerUser, password: CREDS.ownerPass }
+    data: { username: CREDS.ownerUser, password: CREDS.ownerPass },
+    // The login route refuses a request that is not same-origin (lib/auth/sameOrigin.ts).
+    headers: { origin: new URL(URLS.owner).origin }
   })
 
   if (!res.ok()) throw new Error(`owner API login → HTTP ${res.status()}`)

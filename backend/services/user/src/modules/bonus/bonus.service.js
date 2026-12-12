@@ -621,21 +621,6 @@ class BonusService {
     if (!existing) throw errors.NO_GAME_COUNTERS({ userId });
 
     return this.db.transaction(async (transaction) => {
-      /**
-       * `increment` emits `SET col = col + n` — the database does the addition.
-       *
-       * The counter names come from `GAME_COUNTERS`, never from the request,
-       * because they land in an identifier position.
-       */
-      await this.models.Bonusgame.increment(patch, {
-        where: { userid: userId },
-        transaction,
-      });
-      await this.models.Bonusgame.update(
-        { updatedat: new Date() },
-        { where: { userid: userId }, transaction }
-      );
-
       let movement = null;
       if (money.gt(amount, '0')) {
         movement = await this.wallet.credit(
@@ -653,23 +638,41 @@ class BonusService {
         );
       }
 
-      /**
-       * A log row for the grant.
-       *
-       * Legacy left `bonushistory` untouched here, so a manual grant existed
-       * only as a larger number in a counter — with nothing recording that it
-       * had been made, by whom, or when.
-       */
-      await this.models.Bonushistory.create(
-        {
-          userid: userId,
-          event: `grant:${Object.keys(patch).join(',')}${staffId ? ` by staff ${staffId}` : ''}`,
-          amount,
-          createdat: new Date(),
-          updatedat: new Date(),
-        },
-        { transaction }
-      );
+      // Credit first: a replayed grant (same key) must not bump the counters or log the grant twice.
+      if (!movement?.replayed) {
+        /**
+         * `increment` emits `SET col = col + n` — the database does the addition.
+         *
+         * The counter names come from `GAME_COUNTERS`, never from the request,
+         * because they land in an identifier position.
+         */
+        await this.models.Bonusgame.increment(patch, {
+          where: { userid: userId },
+          transaction,
+        });
+        await this.models.Bonusgame.update(
+          { updatedat: new Date() },
+          { where: { userid: userId }, transaction }
+        );
+
+        /**
+         * A log row for the grant.
+         *
+         * Legacy left `bonushistory` untouched here, so a manual grant existed
+         * only as a larger number in a counter — with nothing recording that it
+         * had been made, by whom, or when.
+         */
+        await this.models.Bonushistory.create(
+          {
+            userid: userId,
+            event: `grant:${Object.keys(patch).join(',')}${staffId ? ` by staff ${staffId}` : ''}`,
+            amount,
+            createdat: new Date(),
+            updatedat: new Date(),
+          },
+          { transaction }
+        );
+      }
 
       const row = await this.models.Bonusgame.findOne({
         where: { userid: userId },

@@ -121,6 +121,11 @@ export async function verifyPlatformToken(token, { refresh = false } = {}) {
 const fresh = new Map(); // key → expiry
 const isFresh = (key) => (fresh.get(key) ?? 0) > Date.now();
 const markFresh = (key) => fresh.set(key, Date.now() + MIRROR_TTL_MS);
+// Expired marks are swept so the Map does not hold one key per account ever seen.
+setInterval(() => {
+  const t = Date.now();
+  for (const [key, until] of fresh) if (until <= t) fresh.delete(key);
+}, Math.max(MIRROR_TTL_MS, 60_000)).unref();
 
 const one = async (sql, replacements) => {
   const [rows] = await sequelize.query(sql, { replacements });

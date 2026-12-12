@@ -21,6 +21,7 @@ const { notifyBonus } = require('../notifications/notifyPlayer');
 const { createRewardMoney } = require('../../lib/rewardMoney');
 const { betUsage, wageredByPlayer } = require('../../lib/betUsage');
 const { vipCardsFor } = require('../../lib/vipCards');
+const { promotionsBlocked } = require('@ibitplay/auth');
 
 /** The draw due at `at` (a Sunday 00:00 UTC) — its number. */
 const numberAt = (at) => ANCHOR_DRAW + Math.round((at.getTime() - ANCHOR_TIME) / WEEK_MS);
@@ -159,12 +160,18 @@ class RaffleService {
       const locked = await this.models.RaffleDraw.findByPk(number, { transaction, lock: transaction.LOCK.UPDATE, raw: true });
       if (locked.status === DRAW_STATUS.DRAWN) throw errors.ALREADY_DRAWN({ number });
 
-      const tickets = await this.models.RaffleTicket.findAll({
+      const all = await this.models.RaffleTicket.findAll({
         where: { draw_number: number },
         attributes: ['id', 'user_id'],
         transaction,
         raw: true,
       });
+      // Agent-tree players / B2B site win nothing (as race.service settle); asked once per player.
+      const blocked = new Set();
+      for (const uid of new Set(all.map((t) => String(t.user_id)))) {
+        if (await promotionsBlocked(uid)) blocked.add(uid);
+      }
+      const tickets = all.filter((t) => !blocked.has(String(t.user_id)));
       const count = Math.min(Number(locked.winners), tickets.length);
       const prize = count ? dec(money.divide(String(locked.prize_pool_usd), Number(locked.winners))) : '0';
 
@@ -187,7 +194,7 @@ class RaffleService {
         );
       }
       await this.models.RaffleDraw.update(
-        { status: DRAW_STATUS.DRAWN, ticket_count: tickets.length, drawn_at: new Date() },
+        { status: DRAW_STATUS.DRAWN, ticket_count: all.length, drawn_at: new Date() },
         { where: { number }, transaction }
       );
     });
@@ -403,6 +410,8 @@ class RaffleService {
     for (const [id, wagered] of wagers) {
       const earned = Math.floor(Number(wagered) / per);
       if (!earned) continue;
+      // Agent-tree players / B2B site: no promotion tickets (as race.service settle).
+      if (await promotionsBlocked(id)) continue;
       // Security (B3): count-then-issue with no lock lets concurrent reads (parallel GET /raffle/me)
       // each issue the full `earned - held`, multiplying a player's wager tickets. Serialise per
       // (draw, player) and re-count inside the lock.
@@ -415,8 +424,33 @@ class RaffleService {
           where: { draw_number: draw.number, user_id: id, source: TICKET_SOURCE.WAGER },
           transaction,
         });
-        for (let i = held; i < earned; i += 1) await this.#issue(draw.number, id, TICKET_SOURCE.WAGER, transaction);
+        if (earned > held) await this.#issueMany(draw.number, id, TICKET_SOURCE.WAGER, earned - held, transaction);
       });
+    }
+  }
+
+  /**
+   * `count` new tickets in chunked multi-row INSERTs, each chunk in a savepoint. A ticket-number
+   * clash rolls back only that chunk, which is then issued one by one with `#issue`'s retry.
+   */
+  async #issueMany(drawNumber, userId, source, count, transaction) {
+    for (let done = 0; done < count; done += 1000) {
+      const size = Math.min(1000, count - done);
+      const rows = Array.from({ length: size }, () => ({
+        draw_number: drawNumber,
+        user_id: userId,
+        ticket_number: crypto.randomInt(TICKET_MIN, TICKET_MAX + 1),
+        source,
+        created_at: new Date(),
+      }));
+      try {
+        await this.db.sequelize.transaction({ transaction }, (savepoint) =>
+          this.models.RaffleTicket.bulkCreate(rows, { transaction: savepoint })
+        );
+      } catch (error) {
+        if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
+        for (let i = 0; i < size; i += 1) await this.#issue(drawNumber, userId, source, transaction);
+      }
     }
   }
 

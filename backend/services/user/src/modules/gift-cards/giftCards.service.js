@@ -266,7 +266,8 @@ class GiftCardsService {
     // Turnover means calling casino and sports over the network, and the rates
     // table is read by both checks. Without this, ten cards is forty round
     // trips for what is usually one or two distinct windows.
-    const ctx = { rates: null, wager: new Map() };
+    // `usedTxnIds` and deposit rows are read once per listing too, not once per card.
+    const ctx = { rates: null, wager: new Map(), deposits: new Map(), usedTxnIds: null };
 
     return Promise.all(
       visible.map(async (card) => {
@@ -320,7 +321,7 @@ class GiftCardsService {
     if (!card.deposit_status) return { status: true, message: 'No deposit required' };
 
     try {
-      const result = await this.#checkDeposit({ userId, from, to, requiredUsd: (await this.#requiredUsd(card)) ?? card.deposit_amount, ctx, usedTxnIds: await this.#usedDepositTxnIds(userId) });
+      const result = await this.#checkDeposit({ userId, from, to, requiredUsd: (await this.#requiredUsd(card)) ?? card.deposit_amount, ctx, usedTxnIds: await (ctx ? (ctx.usedTxnIds ??= this.#usedDepositTxnIds(userId)) : this.#usedDepositTxnIds(userId)) });
       return result.met
         ? { status: true, message: 'Deposit requirement met', amountUSD: this.#num(result.usd) }
         : { status: false, message: 'No single deposit transaction meets the required amount' };
@@ -333,9 +334,11 @@ class GiftCardsService {
   }
 
   async #wagerProgress({ userId, card, from, to, ctx }) {
-    const requiredWagerUSD = this.#num(this.#requiredWagerUsd(card));
+    let requiredWagerUSD = null;
 
     try {
+      const required = await this.#requiredWagerUsd(card);
+      requiredWagerUSD = this.#num(required);
       const totals = await this.#wagerTotals({ userId, from, to, ctx });
       if (totals.incomplete) {
         return { status: false, totalUsdWager: null, requiredWagerUSD, message: 'Wagering data is temporarily unavailable' };
@@ -345,7 +348,7 @@ class GiftCardsService {
       return {
         // Not `card.wager_status` — a card with no wager condition has a
         // requirement of zero, which every total clears.
-        status: money.gte(totals.totalUsd, this.#requiredWagerUsd(card)),
+        status: money.gte(totals.totalUsd, required),
         totalUsdWager,
         requiredWagerUSD,
       };
@@ -436,7 +439,7 @@ class GiftCardsService {
     }
 
     if (card.wager_status) {
-      const requiredUsd = this.#requiredWagerUsd(card);
+      const requiredUsd = await this.#requiredWagerUsd(card);
       const wager = await this.#checkWager({ userId, from, to, requiredUsd });
       if (!wager.met) throw errors.WAGER_CONDITION_UNMET({ required: requiredUsd, wager });
     }
@@ -549,15 +552,21 @@ class GiftCardsService {
     const required = money.toDecimalString(money.toMinor(requiredUsd ?? '0'));
 
     for (const source of DEPOSIT_SOURCES) {
-      const rows = await this.models[source.model].findAll({
-        where: {
-          [source.userColumn]: source.userIdIsText ? String(userId) : userId,
-          status: source.successValues,
-          created_at: this.#window(from, to),
-        },
-        order: [['created_at', 'ASC']],
-        raw: true,
-      });
+      const memo = `${source.model}|${from ? new Date(from).getTime() : ''}|${to ? new Date(to).getTime() : ''}`;
+      let pending = ctx?.deposits?.get(memo);
+      if (!pending) {
+        pending = this.models[source.model].findAll({
+          where: {
+            [source.userColumn]: source.userIdIsText ? String(userId) : userId,
+            status: source.successValues,
+            created_at: this.#window(from, to),
+          },
+          order: [['created_at', 'ASC']],
+          raw: true,
+        });
+        ctx?.deposits?.set(memo, pending);
+      }
+      const rows = await pending;
 
       for (const row of rows) {
         // Security (B10): a deposit already spent on another of this player's claimed cards cannot count again.
@@ -617,10 +626,11 @@ class GiftCardsService {
    * measured against — the two drifting apart is a support ticket that reads
    * "it said I'd met it".
    */
-  #requiredWagerUsd(card) {
+  async #requiredWagerUsd(card) {
     if (!card.wager_status) return '0';
+    // `deposit_amount` is in the reward currency and turnover is USD: multiply the USD figure.
     return card.deposit_status && card.deposit_amount
-      ? money.toDecimalString(money.multiply(String(card.deposit_amount), String(card.wager_times ?? 0)))
+      ? money.toDecimalString(money.multiply(String((await this.#requiredUsd(card)) ?? card.deposit_amount), String(card.wager_times ?? 0)))
       : String(card.wager_times ?? 0);
   }
 

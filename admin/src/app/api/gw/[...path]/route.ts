@@ -42,7 +42,9 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
     if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value)
   })
   if (token) headers.set('authorization', `Bearer ${token}`)
-  headers.set('x-forwarded-for', req.headers.get('x-forwarded-for') ?? '127.0.0.1')
+  // Only the last hop: nginx ($proxy_add_x_forwarded_for) and Apache mod_proxy append the peer they saw; earlier entries are client-supplied.
+  headers.set('x-forwarded-for', req.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || '127.0.0.1')
+  headers.delete('x-real-ip')
 
   const hasBody = !['GET', 'HEAD'].includes(req.method)
 

@@ -1,7 +1,7 @@
 'use strict';
 
 const { Op } = require('sequelize');
-const { money, wagerCategory } = require('@ibitplay/common');
+const { money, wagerCategory, entitlements } = require('@ibitplay/common');
 const { createRewardFormula } = require('../../lib/rewardFormula');
 const { promotionsBlocked } = require('@ibitplay/auth');
 
@@ -156,6 +156,10 @@ class RakebackService {
     if (await promotionsBlocked(userId)) {
       return { accrued: null, amount: '0.00000000', currency: 'USD', duplicate: false, skipped: 'PROMOTIONS_BLOCKED' };
     }
+    // Owner switched 'Bonus and rakeback' off: nothing accrues (same no-op shape, retry-safe).
+    if (!(await entitlements.isFeatureEntitled('bonus'))) {
+      return { accrued: null, amount: '0.00000000', currency: 'USD', duplicate: false, skipped: 'NOT_ENTITLED' };
+    }
 
     let value;
 
@@ -300,6 +304,10 @@ class RakebackService {
       // Priced now, in the site's reward currency, from the USD balance.
       const { amount: payout, currency } = await this.rewardMoney.fromUsd(accrued);
 
+      /* Names this claim: the newest accrual it consumed. Accruals take the same row lock, and
+         reversals only lower the balance, so the next claim always has a newer accrual id. */
+      const lastAccrualId = (await this.models.RakebackAccrual.max('id', { where: { user_id: userId }, transaction })) ?? 0;
+
       const movement = await this.wallet.credit(
         {
           userId,
@@ -309,10 +317,11 @@ class RakebackService {
           /**
            * A second line of defence behind the guarded UPDATE, and the reason
            * a retried request returns the original movement rather than paying
-           * again. Bucketed to the minute because a claim has no id of its own
-           * — the accrual it consumed no longer exists to name.
+           * again. Keyed on the newest accrual row the claim consumed — the old
+           * minute bucket made a second claim in the same minute replay the
+           * first, zeroing the accrual and paying nothing.
            */
-          idempotencyKey: `rakeback:${userId}:${accrued}:${Math.floor(Date.now() / 60_000)}`,
+          idempotencyKey: `rakeback:${userId}:claim:${lastAccrualId}`,
           refType: 'RAKEBACK',
           refId: String(userId),
           description: 'Rakeback claim',

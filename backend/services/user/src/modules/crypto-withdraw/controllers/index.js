@@ -25,14 +25,14 @@ function createControllers({ service }) {
      * @legacy GET /getWithdrawData
      * @legacy GET /withdrawals
      */
-    listAll: asyncHandler(async (req, res) => paged(res, req.query, service.listAll(req.query))),
+    listAll: asyncHandler(async (req, res) => paged(res, req.query, service.listAll(req.query, req.staff))),
 
     /** @legacy GET /getWithdrawDataUser */
     listForUser: asyncHandler(async (req, res) =>
-      paged(res, req.query, service.listForUser({ ...req.query, userId: req.params.userId }))
+      paged(res, req.query, service.listForUser({ ...req.query, userId: req.params.userId }, req.staff))
     ),
 
-    summary: asyncHandler(async (req, res) => response.ok(res, await service.summary(req.query))),
+    summary: asyncHandler(async (req, res) => response.ok(res, await service.summary(req.query, req.staff))),
 
     /** @legacy POST /updateWithdrawStatus */
     decide: asyncHandler(async (req, res) =>

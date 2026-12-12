@@ -324,9 +324,16 @@ export function sanitiseSvg(source: string): { ok: true; text: string } | { ok: 
   if (!/<\/svg\s*>$/i.test(text)) return { ok: false, reason: 'unterminated <svg>' }
   if ((text.match(/<svg[\s>]/gi) ?? []).length !== 1) return { ok: false, reason: 'a nested <svg>' }
 
-  for (const [pattern, what] of SVG_BANNED) if (pattern.test(text)) return { ok: false, reason: `contains ${what}` }
+  // Numeric character references are decoded by the SVG parser (`&#106;avascript:`): check the decoded form.
+  const decoded = text.replace(/&#(x[0-9a-f]+|\d+);?/gi, (_, n: string) => {
+    const code = n[0].toLowerCase() === 'x' ? parseInt(n.slice(1), 16) : Number(n)
 
-  if (references(text).some(ref => !SAFE_REFERENCE.test(ref))) return { ok: false, reason: 'contains an external reference (only #id and inline data:image are allowed)' }
+    return code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd'
+  })
+
+  for (const [pattern, what] of SVG_BANNED) if (pattern.test(decoded)) return { ok: false, reason: `contains ${what}` }
+
+  if (references(decoded).some(ref => !SAFE_REFERENCE.test(ref))) return { ok: false, reason: 'contains an external reference (only #id and inline data:image are allowed)' }
 
   return { ok: true, text: text + '\n' }
 }

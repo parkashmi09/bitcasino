@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 
 import { serverConfig } from '@/configs/site'
+import { rejectCrossSite } from '@/lib/auth/sameOrigin'
 import { writeSession } from '@/lib/auth/session'
 import { loginClient, loginFailed, loginSucceeded, loginWait } from '@/lib/auth/throttle'
 import { safeEqual } from '@/lib/auth/token'
@@ -8,6 +9,10 @@ import { safeEqual } from '@/lib/auth/token'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
+  const refused = rejectCrossSite(req)
+
+  if (refused) return refused
+
   const { ownerUsername, ownerPassword, sessionSecret } = serverConfig
 
   if (!ownerUsername || !ownerPassword || !sessionSecret) {

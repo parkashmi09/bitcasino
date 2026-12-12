@@ -88,4 +88,19 @@ test('withdraw controls', async (t) => {
     assert.equal(v.player.body.safeParse({ autoAllowed: false, note: 'VIP' }).success, true);
     assert.equal(v.player.params.safeParse({ userId: '12', currency: 'usdt' }).data.currency, 'USDT');
   });
+
+  await t.test('branch staff: player limits only for players in its own tree (M11)', async () => {
+    const db = { sequelize: { query: async (sql) => (sql.includes('FROM users WHERE id') ? [{ id: 12 }] : []) } };
+    // Staff 5 is a branch with no players; root-tree staff see all.
+    const deps = {
+      db,
+      config: { ROOT_STAFF_ID: 1 },
+      clients: { admin: { get: async (path) => ({ ids: path.includes('/staff/5/') ? [5] : [1] }) } },
+      models: { Users: { findOne: async () => null, findAll: async () => [] } },
+    };
+    const controls = createWithdrawControls(deps);
+    await assert.rejects(controls.savePlayer(12, 'USDT', {}, 5), (e) => e.status === 404);
+    await assert.rejects(controls.removePlayer(12, 'USDT', 5), (e) => e.status === 404);
+    assert.deepEqual(await controls.listPlayers({}, 5), { total: 0, rows: [] });
+  });
 });

@@ -6,7 +6,7 @@ import { isBadloBet, badloPnl } from "../../helper/badloMarket.mjs";
 import { isLineMarket, exposureIdentity } from "../../helper/lineMarket.mjs";
 import { resolveLineMarketFromFeed } from "../../helper/lineResult.mjs";
 import { fanMarketName } from "../../helper/fanMarketName.mjs";
-import { isPerSelectionMarket, selectionExposureRows } from "../../helper/exposureBucket.mjs";
+import { isPerSelectionMarket, selectionExposureRows } from "../../../../../../lib/helper/exposureBucket.mjs"; // the shared copy (the worker copies had drifted)
 import { newVoidGroupId, recordVoidAudit } from "../../services/admin/voidAuditService.mjs";
 import { VOID_TYPES } from "../../models/admin/BetVoidAudit.mjs";
 import { db_default } from "../../config/db.mjs";

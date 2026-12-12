@@ -82,6 +82,8 @@ test('crypto withdrawals', async (t) => {
     db: connection,
     logger,
     config: { SERVICE_NAME: 'user-service' },
+    // Staff 77 sees everyone (its tree holds the root); staff 900 is a branch with no players.
+    clients: { admin: { get: async (path) => ({ ids: path.includes('/staff/900/') ? [900] : [1] }) } },
   });
 
   const staff = { id: 77 };
@@ -268,7 +270,7 @@ test('crypto withdrawals', async (t) => {
     const mine = await service.listForUser({ userId: uid });
     assert.match(mine.rows[0].wallet, /…/);
 
-    const staffView = await service.listAll({ userId: uid });
+    const staffView = await service.listAll({ userId: uid }, staff);
     assert.ok(!staffView.rows[0].wallet.includes('…'));
     assert.equal(staffView.rows[0].username, `cw-${uid}`);
   });
@@ -282,6 +284,17 @@ test('crypto withdrawals', async (t) => {
     assert.deepEqual(all.map((r) => r.coin).sort(), ['BTC', 'USDT']);
     const usdt = await service.summary({ userId: uid, coin: 'USDT' });
     assert.deepEqual(usdt.map((r) => [r.coin, r.count, r.total]), [['USDT', 1, '25.00000000']]);
+  });
+
+  await t.test('branch staff cannot see or decide another tree\'s withdrawal (M11)', async () => {
+    const uid = newUid();
+    const id = await seed(uid);
+    const branch = { id: 900 };
+    await assert.rejects(() => service.decide({ withdrawalId: id, status: STATUS.APPROVED }, branch), (err) => err.status === 404);
+    await assert.rejects(() => service.sendViaGateway({ withdrawalId: id }, branch), (err) => err.status === 404);
+    assert.equal((await service.listAll({ userId: uid }, branch)).total, 0);
+    assert.equal((await service.listAll({ userId: uid }, staff)).total, 1);
+    assert.deepEqual(await service.summary({ userId: uid }, branch), []);
   });
 
   await t.test('a withdrawal that does not exist is a 404', async () => {

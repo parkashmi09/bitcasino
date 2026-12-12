@@ -42,6 +42,16 @@ test('fiat withdraw body: a saved account replaces the typed details', () => {
   assert.equal(parse({ amount: '100', currency: 'INR', bankAccountId: 'abc' }).success, false);
 });
 
+test('fiat withdraw body: INR needs a UPI id or an account number with a valid IFSC', () => {
+  const ok = (b) => withdrawValidators.create.body.safeParse({ amount: '100', currency: 'INR', accountHolderName: 'A', ...b }).success;
+  assert.equal(ok({ ifscCode: 'SBIN0001234' }), false); // an IFSC alone cannot be paid
+  assert.equal(ok({ accountNumber: '1234 5678 9012', ifscCode: 'sbin0001234' }), true);
+  assert.equal(ok({ accountNumber: '12345', ifscCode: 'SBIN0001234' }), false);
+  assert.equal(ok({ accountNumber: '123456789', ifscCode: 'SBIN1234567' }), false);
+  assert.equal(ok({ upiId: 'no-at-sign' }), false);
+  assert.equal(ok({}), false);
+});
+
 test('bank-accounts routes against the test database', async (t) => {
   const logger = createLogger({ name: 'bank-accounts', level: 'silent' });
   const TEST_DB = process.env.TEST_DB_NAME || 'ibitplay_test';

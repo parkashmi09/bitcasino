@@ -122,7 +122,7 @@ test('fiat deposit and withdrawal', async (t) => {
     assert.equal(mine.rows[0].depositId, created.depositId);
     assert.equal(mine.rows[0].status, 'pending');
 
-    const pending = await deposits.listPending({ limit: 50, offset: 0 });
+    const pending = await deposits.listPending({ limit: 50, offset: 0 }, { id: 1 });
     assert.ok(
       pending.rows.some((r) => r.depositId === created.depositId),
       'the deposit must appear in the admin queue'
@@ -203,6 +203,20 @@ test('fiat deposit and withdrawal', async (t) => {
     await deposits.reject({ depositId: created.depositId, comment: 'no matching transfer' }, { id: 1 });
 
     assert.equal(await balanceOf(uid), '10.00000000');
+  });
+
+  await t.test('an approve and a reject at once: exactly one wins, never credited-but-Rejected', async () => {
+    const uid = newUid();
+    await seed(uid, '0');
+    const created = await lodge(uid, '300');
+
+    const results = await Promise.allSettled([
+      deposits.approve({ depositId: created.depositId }, { id: 1 }),
+      deposits.reject({ depositId: created.depositId, comment: 'race' }, { id: 1 }),
+    ]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    const row = await connection.models.FiatDeposits.findOne({ where: { deposit_id: created.depositId }, raw: true });
+    assert.equal(await balanceOf(uid), row.status === 'rejected' ? '0.00000000' : '300.00000000');
   });
 
   await t.test('a duplicate bank reference is refused', async () => {

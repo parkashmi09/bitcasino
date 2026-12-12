@@ -29,7 +29,13 @@ export async function GET(req: NextRequest) {
     if (!image.ok || !TYPES.has(type)) return fallback()
 
     return new NextResponse(await image.arrayBuffer(), {
-      headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+      headers: {
+        'Content-Type': type,
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        // Opened directly, an owner SVG must not run anything on this origin.
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      }
     })
   } catch {
     return fallback()

@@ -99,10 +99,8 @@ class MarketingService {
   async deposits({ from, to }) {
     const window = this.#window(from, to);
 
-    const [deposits, channels] = await Promise.all([
-      this.#depositsInWindow(window),
-      this.#channelOf(),
-    ]);
+    const deposits = await this.#depositsInWindow(window);
+    const channels = await this.#channelOf(deposits.map((d) => d.userId));
 
     const byChannel = {
       [CHANNEL.ONLINE]: this.#blankChannel(),
@@ -201,10 +199,8 @@ class MarketingService {
   async retention({ from, to }) {
     const window = this.#window(from, to);
 
-    const [deposits, channels] = await Promise.all([
-      this.#depositsInWindow(window),
-      this.#channelOf(),
-    ]);
+    const deposits = await this.#depositsInWindow(window);
+    const channels = await this.#channelOf(deposits.map((d) => d.userId));
 
     const perDay = new Map();
     const perUser = new Map();
@@ -513,9 +509,11 @@ class MarketingService {
     return new Set(deposits.map((d) => String(d.userId)));
   }
 
-  /** Which channel every customer belongs to. */
-  async #channelOf() {
-    const rows = await this.models.Users.findAll({ attributes: ['id', 'parent_staff_id'], raw: true });
+  /** Which channel each of these customers belongs to — only the ones asked about, not every user. */
+  async #channelOf(userIds) {
+    const ids = [...new Set(userIds.map(String))].filter((id) => /^\d+$/.test(id));
+    if (!ids.length) return new Map();
+    const rows = await this.models.Users.findAll({ where: { id: ids }, attributes: ['id', 'parent_staff_id'], raw: true });
     return new Map(rows.map((r) => [String(r.id), r.parent_staff_id == null ? CHANNEL.ONLINE : CHANNEL.AGENT]));
   }
 

@@ -2,7 +2,7 @@
 
 const { Router } = require('express');
 const { validate, noBody, noQuery, createActivityRecorder, requireTxnPassword, asyncHandler, response } = require('@ibitplay/common');
-const { PERMISSIONS } = require('@ibitplay/auth');
+const { PERMISSIONS, denyAgentTree } = require('@ibitplay/auth');
 
 const v = require('../withdrawControls.validators');
 const { createWithdrawControls } = require('../withdrawControls');
@@ -19,6 +19,8 @@ module.exports = function adminRoutes(deps) {
 
   const canRead = auth.requirePermission(PERMISSIONS.WITHDRAWALS_READ);
   const canWrite = auth.requirePermission(PERMISSIONS.WITHDRAWALS_APPROVE);
+  // The site-wide auto-send limit is house config: config:write too, and never an agent tree.
+  const canWriteSite = [denyAgentTree(), auth.requirePermission(PERMISSIONS.CONFIG_WRITE)];
   const txnCode = requireTxnPassword({ clients });
   const withActivity = createActivityRecorder({ client: clients.admin, logger, serviceName: config.SERVICE_NAME });
 
@@ -27,6 +29,7 @@ module.exports = function adminRoutes(deps) {
   router.put(
     '/site/:currency',
     canWrite,
+    ...canWriteSite,
     txnCode,
     validate(v.site),
     withActivity({
@@ -39,6 +42,7 @@ module.exports = function adminRoutes(deps) {
   router.delete(
     '/site/:currency',
     canWrite,
+    ...canWriteSite,
     txnCode,
     noBody(),
     validate(v.siteParam),
@@ -53,7 +57,7 @@ module.exports = function adminRoutes(deps) {
     '/players',
     canRead,
     validate(v.players),
-    asyncHandler(async (req, res) => response.ok(res, await controls.listPlayers(req.query)))
+    asyncHandler(async (req, res) => response.ok(res, await controls.listPlayers(req.query, req.staff?.id)))
   );
 
   router.put(

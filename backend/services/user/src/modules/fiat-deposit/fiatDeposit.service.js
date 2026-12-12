@@ -24,7 +24,7 @@ const { WalletService } = require('../wallet/wallet.service');
 const { REASON } = require('../wallet/wallet.constants');
 const { FirstDepositBonusService } = require('../bonus/firstDepositBonus.service');
 const { notifyPlayer } = require('../notifications/notifyPlayer');
-const { withChannel, assertPlayerVisible } = require('../directory/playerScope');
+const { withChannel, assertPlayerVisible, ownerWhere } = require('../directory/playerScope');
 
 /**
  * Manual fiat deposits — a player transfers money to the house's bank account,
@@ -197,10 +197,11 @@ class FiatDepositService {
    * @legacy GET /api/deposit/user/history/:username
    * @legacy GET /api/deposit/admin/:staffId
    */
-  async listAll({ status, userId, currency, search, channel, limit, offset }) {
+  async listAll({ status, userId, currency, search, channel, limit, offset }, staff) {
     const where = withChannel({
       ...(status ? { status } : {}),
-      ...(userId ? { user_id: userId } : {}),
+      // Security (M11): only players in the caller's own staff tree (owner/root sees all).
+      ...(await ownerWhere(this.deps, staff?.id, 'user_id', userId)),
       ...(currency ? { currency } : {}),
       ...(search
         ? {
@@ -241,8 +242,8 @@ class FiatDepositService {
    * @legacy GET /api/deposits/admin/pending-deposits
    * @legacy GET /api/deposit/admin/pending
    */
-  async listPending({ limit, offset }) {
-    return this.listAll({ status: DEPOSIT_STATUS.PENDING, limit, offset });
+  async listPending({ limit, offset }, staff) {
+    return this.listAll({ status: DEPOSIT_STATUS.PENDING, limit, offset }, staff);
   }
 
   /**
@@ -356,19 +357,26 @@ class FiatDepositService {
   async reject({ depositId, comment }, staff) {
     if (!comment) throw errors.REJECTION_REASON_REQUIRED();
 
-    const deposit = await this.models.FiatDeposits.findOne({ where: { deposit_id: depositId } });
-    if (!deposit) throw errors.NOT_FOUND({ depositId });
-    if (deposit.status !== DEPOSIT_STATUS.PENDING) {
-      throw errors.ALREADY_PROCESSED({ depositId, status: deposit.status });
-    }
-    // Security (M11): scope the reject to the caller's tree.
-    await assertPlayerVisible(this.deps, staff?.id, deposit.user_id);
+    // Locked like approve: a reject racing an approve must not mark a credited deposit Rejected.
+    const deposit = await this.db.transaction(async (transaction) => {
+      const row = await this.models.FiatDeposits.findOne({ where: { deposit_id: depositId }, transaction, lock: transaction.LOCK.UPDATE });
+      if (!row) throw errors.NOT_FOUND({ depositId });
+      if (row.status !== DEPOSIT_STATUS.PENDING) {
+        throw errors.ALREADY_PROCESSED({ depositId, status: row.status });
+      }
+      // Security (M11): scope the reject to the caller's tree.
+      await assertPlayerVisible(this.deps, staff?.id, row.user_id);
 
-    await deposit.update({
-      status: DEPOSIT_STATUS.REJECTED,
-      admin_comment: comment,
-      handled_by: staff?.id ?? null,
-      handled_at: new Date(),
+      await row.update(
+        {
+          status: DEPOSIT_STATUS.REJECTED,
+          admin_comment: comment,
+          handled_by: staff?.id ?? null,
+          handled_at: new Date(),
+        },
+        { transaction }
+      );
+      return row;
     });
 
     this.logger?.info({ depositId, staffId: staff?.id }, 'Fiat deposit rejected');

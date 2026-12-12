@@ -111,8 +111,12 @@ function unenveloped(status, body) {
  */
 let refreshInFlight = null;
 
+// One tab refreshes at a time: two tabs spending the same refresh cookie looks like token reuse to the
+// backend, which then revokes the whole session. The next tab sends the cookie the first one rotated.
+const withTabLock = (fn) => (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('bitcasino-refresh', fn) : fn());
+
 function refreshSession() {
-  refreshInFlight ??= (async () => {
+  refreshInFlight ??= withTabLock(async () => {
     if (!tokenStore.hasSession()) return null;
     // The cookie carries the token; a pre-cookie one still in storage goes once in the body.
     const legacy = tokenStore.getRefresh();
@@ -142,7 +146,7 @@ function refreshSession() {
 
     tokenStore.set(body.data);
     return body.data;
-  })().finally(() => {
+  }).finally(() => {
     refreshInFlight = null;
   });
 

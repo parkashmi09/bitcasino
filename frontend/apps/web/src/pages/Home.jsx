@@ -65,8 +65,8 @@ import { AGENT_SITE } from '@/lib/agentBase';
  * The reference folds the whole editorial tail (trust, game breakdown,
  * providers, promotions, the crypto explainer and the getting-started guide)
  * into `TrustSection`'s single collapsed panel rather than a run of separate
- * bands. `CategoryStrip`, `SeoContent`, `VipBanner`, `CryptoFeatures`,
- * `AccessAnywhere` and `GettingStarted` still exist as components, but the
+ * bands. `CategoryStrip`, `VipBanner`, `AccessAnywhere` and
+ * `GettingStarted` still exist as components, but the
  * home page no longer renders them. (`PromoGrid` was one of them until
  * `PROMOTIONS` was reshaped into promotion-list rows for `/promotions`; it
  * rendered the `tone` and `cta` fields that shape no longer has.)
@@ -129,11 +129,6 @@ export function Home() {
 
       {signedOut && casinoOn && <ProviderRail />}
       {status === 'authenticated' && casinoOn && !agentPlayer && <JackpotTicker />}
-
-      {/* Renders nothing until a round settles — see `LatestWins`. It sits
-          above the rails because that is where the reference puts it, and it
-          costs no space while the feed is empty. */}
-      {/* {config.flag('home_latestwins') && <LatestWins />} */}
 
       {config.flag('originals') && <OriginalsRail />}
 

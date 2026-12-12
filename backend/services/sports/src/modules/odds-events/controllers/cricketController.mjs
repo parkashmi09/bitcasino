@@ -14,11 +14,6 @@ import { Op as Op4 } from "sequelize";
 dotenv5.config();
 var AVRKHUB_SPORTS_BASE_URL2 = process.env.AVRKHUB_SPORTS_BASE_URL;
 var AVRKHUB_SPORTS_KEY2 = process.env.AVRKHUB_SPORTS_KEY;
-var safeInt = (val, fallback = 1) => {
-  if (val == null || val === "") return fallback;
-  const n = parseInt(val, 10);
-  return isNaN(n) ? fallback : Math.max(1, n);
-};
 /* The get-match-private-data answer as { status, body }: the REST route and the odds push
    (sockets/oddsPush.mjs) both send exactly this, so the page reads either with the same code. */
 async function matchPrivateDataReply(gmid, sid) {
@@ -29,6 +24,29 @@ async function matchPrivateDataReply(gmid, sid) {
     console.error("\u274C Error:", error.message);
     return { status: 500, body: { success: false, error: error.message } };
   }
+}
+/* Whether `gmid` is a match in the sports tree. The odds push starts a provider poll per match
+   room, so only real matches may open one. The gmid set is rebuilt at most every KNOWN_TTL_MS; if
+   the tree cannot be read, the last good set answers (none yet: refuse). */
+var KNOWN_TTL_MS = 1e4;
+var knownGmids = { at: 0, set: null };
+var collectGmids = (node, set) => {
+  if (Array.isArray(node)) node.forEach((n) => collectGmids(n, set));
+  else if (node && typeof node === "object") {
+    if (node.gmid != null) set.add(String(node.gmid));
+    for (const v of Object.values(node)) if (v && typeof v === "object") collectGmids(v, set);
+  }
+  return set;
+};
+async function isKnownMatch(gmid) {
+  if (Date.now() - knownGmids.at > KNOWN_TTL_MS) {
+    try {
+      knownGmids = { at: Date.now(), set: collectGmids(await CricketService_default.fetchTreeData(), /* @__PURE__ */ new Set()) };
+    } catch (error) {
+      console.error("[oddsPush] sports tree unavailable:", error.message);
+    }
+  }
+  return !!knownGmids.set?.has(String(gmid));
 }
 /* The all-data answer as { status, body }: the REST route and the board push (sockets/boardPush.mjs)
    both send exactly this. */
@@ -79,22 +97,6 @@ var CricketController = {
       });
     }
   },
-  GetallSportsdata: async (req, res) => {
-    try {
-      const allSportsData = await CricketService_default.GetallSportsdata();
-      console.log("\u2705 All Sports Data:", allSportsData);
-      return res.status(200).json({
-        success: true,
-        data: allSportsData
-      });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({
-        success: false,
-        error: error.message
-      });
-    }
-  },
   // Admin "More Market": every market the match has shown (redis store, see
   // helper/marketListStore.js) combined with the live feed, so the list is
   // never blank when either source fails. Live wins on name/sno.
@@ -131,55 +133,6 @@ var CricketController = {
     }
     const { status, body } = await matchPrivateDataReply(gmid, sid);
     return res.status(status).json(body);
-  },
-  fetchLiveStream: async (req, res) => {
-    const { gmid } = req.body;
-    if (!gmid) {
-      return res.status(400).json({
-        success: false,
-        error: "Game ID is required to fetch live stream data"
-      });
-    }
-    try {
-      const liveStreamData = await CricketService_default.fetchLiveStream(gmid);
-      console.log("\u2705 Live Stream Data:", liveStreamData);
-      return res.status(200).json({
-        success: true,
-        data: liveStreamData
-      });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({
-        success: false,
-        error: error.message
-      });
-    }
-  },
-  /* Serves the score-animation page itself, retrying until it gets one that
-   * is not the provider's 404. The iframe points here instead of at the
-   * scorecard host, because a token is single-use — see
-   * services/ScoreAnimationService.js and
-   * docs/handover/2026-09-08-scorecard-404-fix.md. */
-  fetchScoreAnimation: async (req, res) => {
-    const gmid = req.query.gmid;
-    const etid = req.query.etid;
-    if (!gmid || !etid) {
-      return res.status(400).send("gmid and etid are required");
-    }
-    try {
-      const { ok, html, attempts, reason } = await ScoreAnimationService_default.getScoreAnimation(etid, gmid);
-      res.set("Cache-Control", "no-store");
-      res.set("Content-Type", "text/html; charset=utf-8");
-      if (!ok) {
-        console.warn(`[ScoreAnimation] gmid=${gmid} etid=${etid} gave up after ${attempts} attempts: ${reason}`);
-        return res.status(502).send("");
-      }
-      res.set("X-Score-Attempts", String(attempts));
-      return res.status(200).send(html);
-    } catch (error) {
-      console.error("\u274C ScoreAnimation Error:", error.message);
-      return res.status(500).send("");
-    }
   },
   /* The scorecard's iframe URL, minted fresh and handed over unused.
    *
@@ -279,7 +232,6 @@ var CricketController = {
   fetchTreeData: async (req, res) => {
     try {
       const treeData = await CricketService_default.fetchTreeData();
-      console.log("\u2705 Tree Data:", treeData);
       return res.status(200).json({
         success: true,
         data: treeData
@@ -290,38 +242,6 @@ var CricketController = {
         success: false,
         error: error.message
       });
-    }
-  },
-  GetResults: async (req, res) => {
-    const { event_id, event_name, market_id, market_name, sid } = req.body;
-    if (!event_id || !event_name || !market_id || !market_name || !sid) {
-      return res.status(400).json({
-        success: false,
-        error: "Event ID, Event Name, Market ID, Market Name, Market Type and SID are required to get results"
-      });
-    }
-    try {
-      const resultsData = await CricketService_default.GetResult(sid, event_id, event_name, market_id, market_name);
-      console.log("\u2705 Results Data:", resultsData);
-      return res.status(200).json({
-        success: true,
-        data: resultsData
-      });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({
-        success: false,
-        error: error.message
-      });
-    }
-  },
-  getAllSportsBets: async (req, res) => {
-    try {
-      const bets = await CricketService_default.getAllSportsBets();
-      return res.status(200).json({ success: true, data: bets });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({ success: false, error: error.message });
     }
   },
   // used by user to get his own bets
@@ -337,119 +257,6 @@ var CricketController = {
     } catch (error) {
       console.error("\u274C Error:", error.message);
       return res.status(500).json({ success: false, error: error.message });
-    }
-  },
-  // used by admin to get particular user's bets
-  getSportsBetsOfUser: async (req, res) => {
-    const role = req.user?.role;
-    if (role === "User") {
-      return res.status(401).json({ success: false, error: "Unauthorized: user not allowed" });
-    }
-    const user_id = req.body.user_id;
-    if (!user_id) {
-      return res.status(400).json({ success: false, error: "User ID is required" });
-    }
-    try {
-      const bets = await CricketService_default.getSportsBetsByUserId(user_id, { status: "all" });
-      return res.status(200).json({ success: true, data: bets });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({ success: false, error: error.message });
-    }
-  },
-  getWinsByUserId: async (req, res) => {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return res.status(401).json({ success: false, error: "Unauthorized: user_id missing" });
-    }
-    try {
-      const wins = await CricketService_default.getWinsByUserId(user_id);
-      return res.status(200).json({ success: true, data: wins });
-    } catch (error) {
-      console.error("\u274C Error:", error.message);
-      return res.status(500).json({ success: false, error: error.message });
-    }
-  },
-  getTotalStakeOnEvent: async (req, res) => {
-    try {
-      const totals = await SportsBet_default.findAll({
-        attributes: [
-          "eventid",
-          [SportsBet_default.sequelize.fn("SUM", SportsBet_default.sequelize.col("stake_amount")), "total_stake"],
-          [SportsBet_default.sequelize.fn("COUNT", SportsBet_default.sequelize.col("id")), "bets_count"]
-        ],
-        where: {
-          // optional: ignore cancelled / voided bets
-          // status: { [Op.notIn]: ['void', 'cancelled'] },
-          eventid: { [Op4.ne]: null }
-          // skip rows without eventid
-        },
-        group: ["eventid"],
-        order: [[SportsBet_default.sequelize.literal("total_stake"), "DESC"]],
-        raw: true
-        // return plain objects (no Sequelize instances)
-      });
-      const result = totals.map((row) => ({
-        eventid: row.eventid,
-        total_stake: parseFloat(row.total_stake).toFixed(2),
-        // e.g. "12345.00"
-        bets_count: Number(row.bets_count)
-      }));
-      return res.status(200).json({
-        success: true,
-        data: result,
-        meta: {
-          total_events: result.length,
-          generated_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      });
-    } catch (error) {
-      console.error("Error in getTotalStakeOnEvent:", error);
-      return res.status(500).json({
-        success: false,
-        error: error.message || "Internal server error"
-      });
-    }
-  },
-  getTotalStakeOnLiveAndUpcomingEvents: async (req, res) => {
-    try {
-      const totals = await SportsBet_default.findAll({
-        attributes: [
-          "eventid",
-          [SportsBet_default.sequelize.fn("SUM", SportsBet_default.sequelize.col("stake_amount")), "total_stake"],
-          [SportsBet_default.sequelize.fn("COUNT", SportsBet_default.sequelize.col("id")), "bets_count"]
-        ],
-        where: {
-          eventid: { [Op4.ne]: null },
-          result_status: "pending"
-          // Only live or upcoming matches
-          // Optional: exclude void/cancelled bets
-          // status: { [Op.notIn]: ['void', 'cancelled', 'deleted'] },
-        },
-        group: ["eventid"],
-        order: [[SportsBet_default.sequelize.literal("total_stake"), "DESC"]],
-        raw: true
-      });
-      const result = totals.map((row) => ({
-        eventid: row.eventid,
-        total_stake: parseFloat(row.total_stake).toFixed(2),
-        bets_count: Number(row.bets_count)
-      }));
-      return res.status(200).json({
-        success: true,
-        data: result,
-        meta: {
-          total_events: result.length,
-          filter: "live_and_upcoming_only",
-          generated_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      });
-    } catch (error) {
-      console.error("Error in getTotalStakeOnLiveAndUpcomingEvents:", error);
-      return res.status(500).json({
-        success: false,
-        error: error.message || "Internal server error"
-      });
     }
   },
   // 1. Get ALL matched bets for an event for admin only
@@ -510,184 +317,6 @@ var CricketController = {
       });
     } catch (error) {
       console.error("Error in getMatchedBetsByEvent:", error);
-      return res.status(500).json({
-        success: false,
-        error: error.message || "Internal server error"
-      });
-    }
-  },
-  // 2. Get only OPEN (pending result) bets for an event
-  getOpenBetsByEvent: async (req, res) => {
-    try {
-      const { eventid } = req.query;
-      if (!eventid) {
-        return res.status(400).json({
-          success: false,
-          error: "eventid is required"
-        });
-      }
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 50;
-      const offset = (page - 1) * limit;
-      const { count, rows } = await SportsBet_default.findAndCountAll({
-        where: {
-          eventid: eventid.toString(),
-          result_status: "pending"
-          // Only unsettled bets
-          // status: { [Op.notIn]: ['void', 'cancelled', 'deleted'] },
-          // eventid: { [Op.ne]: null },
-        },
-        attributes: { exclude: ["job_id", "ip_address"] },
-        order: [["created_at", "DESC"]],
-        limit,
-        offset,
-        raw: true
-      });
-      const bets = rows.map((bet) => ({
-        ...bet,
-        stake_amount: parseFloat(bet.stake_amount).toFixed(2),
-        odds: parseFloat(bet.odds).toFixed(4),
-        liability: bet.liability ? parseFloat(bet.liability).toFixed(2) : null,
-        usd_amount: bet.usd_amount ? parseFloat(bet.usd_amount).toFixed(2) : null
-      }));
-      return res.status(200).json({
-        success: true,
-        data: bets,
-        pagination: {
-          total: count,
-          page,
-          limit,
-          total_pages: Math.ceil(count / limit)
-        },
-        meta: {
-          eventid,
-          filter: "open_bets_only",
-          generated_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      });
-    } catch (error) {
-      console.error("Error in getOpenBetsByEvent:", error);
-      return res.status(500).json({
-        success: false,
-        error: error.message || "Internal server error"
-      });
-    }
-  },
-  /**
-   * 1. Get ALL matched bets of a USER on a specific event
-   */
-  getUserMatchedBetsByEvent: async (req, res) => {
-    try {
-      const { eventid, user_id } = req.query;
-      if (!eventid || !user_id) {
-        return res.status(400).json({
-          success: false,
-          error: "Both eventid and user_id are required"
-        });
-      }
-      const page = safeInt(req.query.page) || 1;
-      const limit = safeInt(req.query.limit) || 50;
-      const offset = (page - 1) * limit;
-      const { count, rows } = await SportsBet_default.findAndCountAll({
-        where: {
-          eventid: eventid.toString(),
-          user_id: user_id.toString(),
-          status: { [Op4.notIn]: ["void", "cancelled", "deleted"] },
-          eventid: { [Op4.ne]: null }
-        },
-        attributes: { exclude: ["job_id", "ip_address"] },
-        // hide sensitive
-        order: [["created_at", "DESC"]],
-        limit,
-        offset,
-        raw: true
-      });
-      const bets = rows.map((bet) => ({
-        ...bet,
-        stake_amount: parseFloat(bet.stake_amount).toFixed(2),
-        odds: parseFloat(bet.odds).toFixed(4),
-        liability: bet.liability ? parseFloat(bet.liability).toFixed(2) : null,
-        usd_amount: bet.usd_amount ? parseFloat(bet.usd_amount).toFixed(2) : null
-      }));
-      return res.status(200).json({
-        success: true,
-        data: bets,
-        pagination: {
-          total: count,
-          page,
-          limit,
-          total_pages: Math.ceil(count / limit)
-        },
-        meta: {
-          eventid,
-          user_id,
-          filter: "user_matched_bets",
-          generated_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      });
-    } catch (error) {
-      console.error("Error in getUserMatchedBetsByEvent:", error);
-      return res.status(500).json({
-        success: false,
-        error: error.message || "Internal server error"
-      });
-    }
-  },
-  /**
-   * 2. Get only OPEN (pending result) bets of a USER on a specific event
-   */
-  getUserOpenBetsByEvent: async (req, res) => {
-    try {
-      const { eventid, user_id } = req.query;
-      if (!eventid || !user_id) {
-        return res.status(400).json({
-          success: false,
-          error: "Both eventid and user_id are required"
-        });
-      }
-      const page = safeInt(req.query.page) || 1;
-      const limit = safeInt(req.query.limit) || 50;
-      const offset = (page - 1) * limit;
-      const { count, rows } = await SportsBet_default.findAndCountAll({
-        where: {
-          eventid: eventid.toString(),
-          user_id: user_id.toString(),
-          result_status: "pending",
-          // Only unsettled
-          status: { [Op4.notIn]: ["void", "cancelled", "deleted"] },
-          eventid: { [Op4.ne]: null }
-        },
-        attributes: { exclude: ["job_id", "ip_address"] },
-        order: [["created_at", "DESC"]],
-        limit,
-        offset,
-        raw: true
-      });
-      const bets = rows.map((bet) => ({
-        ...bet,
-        stake_amount: parseFloat(bet.stake_amount).toFixed(2),
-        odds: parseFloat(bet.odds).toFixed(4),
-        liability: bet.liability ? parseFloat(bet.liability).toFixed(2) : null,
-        usd_amount: bet.usd_amount ? parseFloat(bet.usd_amount).toFixed(2) : null
-      }));
-      return res.status(200).json({
-        success: true,
-        data: bets,
-        pagination: {
-          total: count,
-          page,
-          limit,
-          total_pages: Math.ceil(count / limit)
-        },
-        meta: {
-          eventid,
-          user_id,
-          filter: "user_open_bets_only",
-          generated_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      });
-    } catch (error) {
-      console.error("Error in getUserOpenBetsByEvent:", error);
       return res.status(500).json({
         success: false,
         error: error.message || "Internal server error"
@@ -851,4 +480,4 @@ var CricketController = {
 };
 var cricketController_default = CricketController;
 
-export { cricketController_default, matchPrivateDataReply, sportBoardReply };
+export { cricketController_default, matchPrivateDataReply, sportBoardReply, isKnownMatch };

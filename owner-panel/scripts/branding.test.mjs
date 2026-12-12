@@ -122,6 +122,7 @@ test('SVG: scripts, event attributes and external references are refused', () =>
     '<rect onload="alert(1)"/>',
     '<rect\nonclick =\'x\'/>',
     '<a href="javascript:alert(1)"><rect/></a>',
+    '<style>@&#105;mport "https://evil.example/x.css";</style>',
     '<image href="https://evil.example/x.png"/>',
     '<image xlink:href="//evil.example/x.png"/>',
     '<use href="other.svg#a"/>',

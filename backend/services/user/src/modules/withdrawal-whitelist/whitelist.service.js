@@ -237,7 +237,7 @@ class WhitelistService {
    * withdrawal to commit instead of racing it. The fiat rail pays bank/UPI
    * details, not addresses, so it has nothing to check.
    */
-  async isAllowed(userId, { currency, address }, { transaction } = {}) {
+  async isAllowed(userId, { currency, address, network = null }, { transaction } = {}) {
     const user = await this.models.Users.findByPk(userId, {
       attributes: ['withdraw_whitelist_only', 'withdraw_whitelist_off_at'],
       raw: true,
@@ -248,7 +248,16 @@ class WhitelistService {
     // Only an address past its 24 h cool-off counts.
     const match = await this.models.UserWithdrawalWhitelist.findOne({
       attributes: ['id'],
-      where: { user_id: userId, currency: String(currency).toUpperCase(), address, active_at: { [Op.lte]: new Date() } },
+      where: {
+        user_id: userId,
+        currency: String(currency).toUpperCase(),
+        address,
+        active_at: { [Op.lte]: new Date() },
+        // An entry saved with a network only covers that network (case-insensitive); one without covers any.
+        ...(network
+          ? { [Op.or]: [{ network: null }, { network: { [Op.iLike]: String(network).trim().replace(/[\\%_]/g, '\\$&') } }] }
+          : {}),
+      },
       transaction,
       ...(transaction ? { lock: transaction.LOCK.SHARE } : {}),
     });

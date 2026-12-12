@@ -511,11 +511,16 @@ class WalletService {
     const originalAmount = money.abs(replay.amount);
     const attemptedAmount = money.toMinor(attempted.amount);
 
-    if (originalAmount !== attemptedAmount || replay.currency !== attempted.currency) {
+    // Another player's movement under the same key is a conflict too: returning it as success pays nobody.
+    if (
+      originalAmount !== attemptedAmount ||
+      replay.currency !== attempted.currency ||
+      String(replay.user_id) !== String(attempted.userId)
+    ) {
       throw errors.IDEMPOTENCY_CONFLICT({
         idempotencyKey: replay.idempotency_key,
-        original: { amount: money.toDecimalString(originalAmount), currency: replay.currency },
-        attempted: { amount: money.toDecimalString(attemptedAmount), currency: attempted.currency },
+        original: { amount: money.toDecimalString(originalAmount), currency: replay.currency, userId: String(replay.user_id) },
+        attempted: { amount: money.toDecimalString(attemptedAmount), currency: attempted.currency, userId: String(attempted.userId) },
       });
     }
 

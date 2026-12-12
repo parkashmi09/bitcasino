@@ -3,7 +3,6 @@ import { BetLimitOverride_default } from "../../models/admin/BetLimitOverride.mj
 import { BettingConfigService_default } from "../services/BettingConfigService.mjs";
 import { CricketService_default } from "../services/CricketService.mjs";
 
-import cron from "node-cron";
 import { Op as Op2 } from "sequelize";
 var GRACE_MINUTES = Number(process.env.BET_LIMIT_GRACE_MINUTES) || 4;
 var collectEventIds = (nodes, out) => {
@@ -75,11 +74,6 @@ var runBetLimitCleanup = async () => {
     deleted: toDelete.length
   };
 };
-cron.schedule("* * * * *", async () => {
-  try {
-    await runBetLimitCleanup();
-  } catch (err) {
-    console.error("[betLimitCleanup] run failed:", err.message);
-  }
-});
-console.log(`[betLimitCleanup] scheduled \u2014 finished-match overrides purged after ${GRACE_MINUTES} min`);
+// Scheduled by sports-worker as module job `sports-config:bet-limit-cleanup` (modules/sports-config/index.js);
+// it was a node-cron schedule on import, but nothing imported this file, so it never ran.
+export { runBetLimitCleanup };

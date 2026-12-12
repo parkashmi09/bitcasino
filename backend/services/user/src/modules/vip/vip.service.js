@@ -762,11 +762,13 @@ class VipService {
    * conclusion. On a real book that is the difference between a handful of
    * writes and one query per account per tick.
    *
-   * `limit` caps the PAYING players visited in one tick, not the rows scanned,
-   * so a slow sweep cannot pile ticks on top of each other. The count is a
-   * ceiling rather than a cursor: awards are idempotent per period, so the
-   * next tick redoing the same players costs an indexed read each and reaches
-   * the ones it missed as soon as the earlier ones stop being due.
+   * `limit` caps the players who were actually PAID in one tick, not the rows
+   * scanned, so a slow sweep cannot pile ticks on top of each other. The count
+   * is a ceiling rather than a cursor: awards are idempotent per period, so the
+   * next tick redoing the same players costs an indexed read each. Players
+   * already paid for this period do not count toward the ceiling — counting
+   * them meant the first `limit` paying uids used it up every tick and uid
+   * #limit+1 onward never got an award.
    */
   async sweepPeriodic({ limit = 500, batchSize = 200 } = {}) {
     const ladder = await this.#ladder();
@@ -775,9 +777,10 @@ class VipService {
     let scanned = 0;
     let eligible = 0;
     let awarded = 0;
+    let paidPlayers = 0;
     let offset = 0;
 
-    while (eligible < limit) {
+    while (paidPlayers < limit) {
       const rows = await this.models.Userwager.findAll({
         order: [['uid', 'ASC']],
         limit: batchSize,
@@ -794,7 +797,8 @@ class VipService {
         eligible += 1;
         const result = await this.awardPeriodic({ userId: row.uid });
         awarded += result.awarded;
-        if (eligible >= limit) break;
+        if (result.awarded) paidPlayers += 1;
+        if (paidPlayers >= limit) break;
       }
     }
 

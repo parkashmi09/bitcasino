@@ -53,3 +53,25 @@ test('direct player: signs in with no site and on direct, refused on /agent', as
   assert.ok((await login(s, 'direct')).accessToken);
   await assert.rejects(login(s, 'agent'), invalid);
 });
+
+/* Audit 2026-12-12 #5: login picks the column by the identifier's shape before the any-column
+   fallback, so a username equal to a victim's phone does not capture the victim's login. */
+test('phone-shaped identifier: the phone owner signs in even if a username equals that phone', async () => {
+  const s = await service(null);
+  const victimPw = await hashPassword('victim-password-123', 4);
+  const row = (id, password) => ({ id, password, status: 'active', parent_staff_id: null, get: () => ({}), update: async () => {} });
+  const victim = row(2, victimPw);
+  const attacker = row(1, await hashPassword('attacker-password-1', 4));
+  s.models.Users.findOne = async ({ where }) => (where.phone === '9876543210' ? victim : where.name === '9876543210' ? attacker : attacker);
+  assert.ok((await s.login({ identifier: '9876543210', password: 'victim-password-123' }, { ip: '203.0.113.5' })).accessToken);
+});
+
+test('name lookup misses: the any-column fallback still finds a legacy account', async () => {
+  const s = await service(null);
+  const calls = [];
+  const found = await s.models.Users.findOne({});
+  s.models.Users.findOne = async ({ where }) => (calls.push(where), calls.length === 1 ? null : found);
+  assert.ok((await login(s)).accessToken);
+  assert.deepEqual(calls[0], { name: 'p' });
+  assert.equal(calls.length, 2);
+});

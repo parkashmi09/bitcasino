@@ -52,7 +52,7 @@ function createControllers({ service }) {
 
     /** @legacy GET /clubmembership/club_memberships/fetch */
     members: asyncHandler(async (req, res) =>
-      paged(res, req.query, service.listMembers({ ...req.query, clubId: req.params.clubId }))
+      paged(res, req.query, service.listMembers({ ...req.query, clubId: req.params.clubId, actorId: req.user?.id ?? null }))
     ),
 
     /** @legacy PUT /clubmembership/earnings-config */
@@ -70,7 +70,7 @@ function createControllers({ service }) {
 
     /** @legacy GET /clubmembership/club_earnings_log/fetch */
     earningsLog: asyncHandler(async (req, res) =>
-      paged(res, req.query, service.earningsLog({ ...req.query, clubId: req.params.clubId }))
+      paged(res, req.query, service.earningsLog({ ...req.query, clubId: req.params.clubId, actorId: req.user?.id ?? null }))
     ),
 
     /** @legacy GET /clubmembership/userprofile/:userId */

@@ -82,11 +82,12 @@ export function GamePanel({ game, view, onExpand, onFullscreen }) {
               title={game.title}
               className="size-full border-0"
               allow="fullscreen; autoplay"
-              /* The provider's page is not ours and must not reach back into
-                 this document: no `allow-same-origin` alongside
-                 `allow-scripts`, which together would let it read this
-                 origin's storage — the access token included. */
-              sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+              /* The provider's page is not ours and must not navigate this
+                 document: no `allow-top-navigation`. `allow-same-origin` keeps
+                 the frame on the PROVIDER's own origin (cookies, storage its
+                 client needs); a cross-origin frame still cannot read this
+                 document or its storage, and the access token is in memory. */
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-modals allow-downloads"
             />
           ) : unsupported ? (
             <CurrencyPrompt currency={currency} choices={choices} onPick={setCurrency} />

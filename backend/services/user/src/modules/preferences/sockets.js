@@ -3,6 +3,7 @@
 const { LITERAL_EVENTS, PLATFORM_EVENTS, AUDIENCE, encode } = require('@ibitplay/socket');
 
 const { PreferencesService } = require('./preferences.service');
+const { assertPlayerVisible } = require('../directory/playerScope');
 
 /**
  * Player settings, over the socket.
@@ -74,6 +75,14 @@ function register({ on, deps }) {
 
       if (!Number.isInteger(userId) || userId <= 0) {
         return { status: false, msg: 'A player id is required' };
+      }
+
+      // Staff see only players in their own tree, as on every per-player staff route.
+      try {
+        await assertPlayerVisible(deps, context.staff?.id, userId);
+      } catch (error) {
+        if (error.code?.startsWith('PLAYER_SCOPE_')) return refuse(error);
+        throw error;
       }
 
       const config = await service.get({ userId });

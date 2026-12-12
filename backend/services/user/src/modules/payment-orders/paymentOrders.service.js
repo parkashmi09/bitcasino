@@ -435,8 +435,8 @@ class PaymentOrdersService {
         { http: this.http }
       );
     } catch (error) {
-      await hubOrders.failNow(this.db, order.id, error.message);
-      this.logger?.error({ err: error, provider: providerName, reference, whitelabelId: whitelabel.id }, 'Whitelabel deposit request failed');
+      // A throw is no answer, not a refusal: the order stays pending so a late callback still settles it.
+      this.logger?.error({ err: error, provider: providerName, reference, whitelabelId: whitelabel.id }, 'Whitelabel deposit request failed — order left pending');
       throw error;
     }
     if (!result.ok) {
@@ -494,10 +494,10 @@ class PaymentOrdersService {
         { http: this.http }
       );
     } catch (error) {
-      // The same rule as this site's own payouts: a request that threw is treated as not sent.
-      await hubOrders.failNow(this.db, order.id, error.message);
-      this.logger?.error({ err: error, provider: providerName, reference, whitelabelId: whitelabel.id }, 'Whitelabel payout request failed');
-      return { ok: false, message: error.message };
+      // The same rule as this site's own payouts (M1): a request that threw may still have been sent,
+      // so the order stays pending for the provider's callback; the copy keeps the balance held.
+      this.logger?.error({ err: error, provider: providerName, reference, whitelabelId: whitelabel.id }, 'Whitelabel payout result UNKNOWN — left pending, not failed');
+      return { ok: true, reference, providerReference: null };
     }
     if (!result.ok) {
       await hubOrders.failNow(this.db, order.id, result.message);
@@ -585,15 +585,18 @@ class PaymentOrdersService {
 
     // Some of these columns are BIGINT and some are VARCHAR — see USER_ID_IS_TEXT.
     const as = (model) => userIdFor(model, userId);
+    // The page's rows are among each table's newest `offset + limit`, so no table is read whole.
+    const top = { order: [['created_at', 'DESC NULLS LAST']], limit: Number(offset) + Number(limit), raw: true };
 
     if (flow !== FLOW.PAY_OUT) {
       const [upi, apay, cricpay, waypay, cc, f2] = await Promise.all([
-        this.models.Upideposit.findAll({ where: { uid: as('Upideposit') }, raw: true }),
-        this.models.Apaydeposits.findAll({ where: { user_id: as('Apaydeposits') }, raw: true }),
-        this.models.Cricpaytransactions.findAll({ where: { uid: as('Cricpaytransactions') }, raw: true }),
-        this.models.PayInTransactions.findAll({ where: { user_id: as('PayInTransactions') }, raw: true }),
-        this.models.Ccdeposit.findAll({ where: { userid: as('Ccdeposit') }, raw: true }),
-        this.models.F2payDeposits.findAll({ where: { user_id: userId }, raw: true }),
+        // No created_at column (its rows sort last below), so its own date picks its newest.
+        this.models.Upideposit.findAll({ where: { uid: as('Upideposit') }, ...top, order: [['transactiondate', 'DESC NULLS LAST']] }),
+        this.models.Apaydeposits.findAll({ where: { user_id: as('Apaydeposits') }, ...top }),
+        this.models.Cricpaytransactions.findAll({ where: { uid: as('Cricpaytransactions') }, ...top }),
+        this.models.PayInTransactions.findAll({ where: { user_id: as('PayInTransactions') }, ...top }),
+        this.models.Ccdeposit.findAll({ where: { userid: as('Ccdeposit') }, ...top }),
+        this.models.F2payDeposits.findAll({ where: { user_id: userId }, ...top }),
       ]);
 
       rows.push(
@@ -608,9 +611,9 @@ class PaymentOrdersService {
 
     if (flow !== FLOW.PAY_IN) {
       const [apayOut, waypayOut, f2Out] = await Promise.all([
-        this.models.Apaywithdrawals.findAll({ where: { user_id: as('Apaywithdrawals') }, raw: true }),
-        this.models.PayOutTransactions.findAll({ where: { user_id: as('PayOutTransactions') }, raw: true }),
-        this.models.F2payWithdrawals.findAll({ where: { user_id: userId }, raw: true }),
+        this.models.Apaywithdrawals.findAll({ where: { user_id: as('Apaywithdrawals') }, ...top }),
+        this.models.PayOutTransactions.findAll({ where: { user_id: as('PayOutTransactions') }, ...top }),
+        this.models.F2payWithdrawals.findAll({ where: { user_id: userId }, ...top }),
       ]);
       rows.push(
         ...apayOut.map((r) => this.#shape('apay', FLOW.PAY_OUT, r.custom_transaction_id, r.amount, r.currency, r.status, r.created_at)),

@@ -22,7 +22,7 @@ function createControllers({ service }) {
     /** @legacy GET /getFiatWithdrawData */
     listAll: asyncHandler(async (req, res) => {
       const { limit, offset } = req.query;
-      const result = await service.listAll(req.query);
+      const result = await service.listAll(req.query, req.staff);
       return response.paginated(res, result, { page: Math.floor(offset / limit) + 1, limit });
     }),
 

@@ -12,7 +12,8 @@ var init_db = __esm({
     __dirname = path.dirname(__filename);
     envPath = path.resolve(__dirname, "../.env");
     dotenv.config({ path: envPath });
-    IS_API_PROCESS = path.basename(process.env.pm_exec_path || process.argv[1] || "") === "server.js";
+    // server.js was TENEXCH's API entry; here the sports API runs src/index.js.
+    IS_API_PROCESS = ["server.js", "index.js"].includes(path.basename(process.env.pm_exec_path || process.argv[1] || ""));
     POOL_MAX = Number(process.env.DB_POOL_MAX) || (IS_API_PROCESS ? 25 : 10);
     sequelize = new Sequelize(
       process.env.DB_NAME,

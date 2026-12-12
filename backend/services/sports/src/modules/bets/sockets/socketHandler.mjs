@@ -1,19 +1,21 @@
 // socket/socketHandler.js — mssports core, moved unchanged
 import { getUserTotalExposure } from "../services/ExposureService.mjs";
-import { verifyToken } from "../../../lib/utils/jwt.mjs";
+// verifyPlatformToken, not decode-only: a logged-out / revoked token must stop streaming balance.
+import { verifyPlatformToken } from "../../../lib/identity/platformAccounts.mjs";
 import { walletService_default } from "../../../lib/services/walletService.mjs";
 
 // Safety read only (TENEXCH): every money write pushes balance + exposure itself the moment it
 // commits (lib/helper/pushBalance.mjs; the settlement worker over Redis), so this only catches a missed push.
 var BALANCE_INTERVAL_MS = 3e4;
-var setupSocketHandlers = (io) => {
+// `verify` is injectable for tests; production uses the revocation-aware verifyPlatformToken.
+var setupSocketHandlers = (io, { verify = verifyPlatformToken } = {}) => {
   io.on("connection", (socket) => {
     // The room comes from the verified token, never the payload's userId: user_<id> carries that
     // player's balance and exposure pushes, so a bare id let anyone stream another player's.
-    socket.on("authenticate", (data) => {
+    socket.on("authenticate", async (data) => {
       try {
         const token = socket.handshake.auth?.token || data?.token;
-        const userId = token ? verifyToken(token).user_id : null;
+        const userId = token ? (await verify(token)).user_id : null;
         if (userId) {
           socket.join(`user_${userId}`);
           socket.userId = userId;
@@ -29,7 +31,7 @@ var setupSocketHandlers = (io) => {
           socket.emit("balanceUpdate", { error: "No token provided" });
           return;
         }
-        const decoded = verifyToken(token);
+        const decoded = await verify(token);
         const userId = decoded.user_id;
         const userRole = (decoded.role || "USER").toUpperCase();
         const balance = await walletService_default.getUserWallet(userId, userRole);
@@ -53,7 +55,7 @@ var setupSocketHandlers = (io) => {
       try {
         const token = socket.handshake.auth.token || data?.token;
         if (!token) return;
-        const decoded = verifyToken(token);
+        const decoded = await verify(token);
         const userId = decoded.user_id;
         const userRole = (decoded.role || "USER").toUpperCase();
         let inFlight = false;
@@ -61,6 +63,15 @@ var setupSocketHandlers = (io) => {
           if (inFlight || !socket.connected) return;
           inFlight = true;
           try {
+            try {
+              await verify(token);
+            } catch {
+              // session ended since subscribing: stop the stream and the pushes
+              clearInterval(socket.balanceTimer);
+              socket.balanceTimer = null;
+              socket.leave(`user_${userId}`);
+              return;
+            }
             const balance = await walletService_default.getUserWallet(userId, userRole);
             const total_exposure = await getUserTotalExposure(userId);
             if (!socket.connected) return;

@@ -7,6 +7,7 @@ const config = require('./config');
 const { createProxy } = require('./proxy');
 const { stripHeaders } = require('./middleware/stripHeaders');
 const { verifyToken } = require('./middleware/verifyToken');
+const { isInternalReach } = require('./middleware/blockInternal');
 const { buildLegacyRewriter } = require('./legacyRoutes');
 const { createHealthAggregator } = require('./health');
 const { createApiEncryption } = require('./apiEncryption');
@@ -91,8 +92,10 @@ function buildApp() {
   // ── 2. The internal surface is not routable from the edge ───────────
   // Checked on the RAW url, before any rewrite could produce an `/internal/`
   // path, and matching anywhere in the path rather than only at the start.
+  // Also on the pathname the proxy will actually forward (backslashes and dot
+  // segments resolved) — see middleware/blockInternal.js.
   routes.use((req, _res, next) => {
-    if (/(^|\/)internal(\/|$)/i.test(req.path)) {
+    if (/(^|\/)internal(\/|$)/i.test(req.path) || isInternalReach(req.originalUrl)) {
       logger.warn({ ip: req.ip, path: req.originalUrl }, 'Blocked attempt to reach an internal route from the edge');
       return next(new NotFoundError('Route not found'));
     }

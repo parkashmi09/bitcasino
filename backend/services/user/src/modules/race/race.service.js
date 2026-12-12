@@ -863,13 +863,13 @@ class RaceService {
    * code path on this platform that takes a row lock, writes a ledger row and
    * carries an idempotency key.
    *
-   * ── AND THE FLAG IS SET BEFORE THE MONEY MOVES ─────────────────────────
+   * ── AND THE FLAG AND THE MONEY COMMIT TOGETHER ─────────────────────────
    *
-   * Deliberately. If the credit then fails, the prize is marked claimed and
-   * unpaid — visible, and recoverable by an operator. The other order fails the
-   * other way: paid and still claimable, which pays again on every retry. The
-   * idempotency key makes the double-credit impossible anyway; this makes the
-   * remaining failure the one that does not cost money.
+   * The flag, the credit and the balance stamp run in one transaction. A
+   * failed credit (or a failed price lookup before it) rolls the flag back,
+   * so the prize stays claimable instead of claimed-and-unpaid. A retry after
+   * a success is refused by the flag, and `race-reward:<id>` dedupes the
+   * credit anyway.
    * ═══════════════════════════════════════════════════════════════════════
    */
   async claim({ userId, rewardId }) {
@@ -884,39 +884,42 @@ class RaceService {
     if (reward.claimed) throw errors.ALREADY_CLAIMED({ rewardId });
 
     const claimedAt = new Date();
-    const [affected] = await this.models.RaceReward.update(
-      { claimed: true, claimed_at: claimedAt },
-      { where: { id: rewardId, user_id: userId, claimed: false } }
-    );
-
-    if (affected !== 1) throw errors.ALREADY_CLAIMED({ rewardId });
-
     const payout = await this.#priced(reward.amount, reward.currency);
-    const movement = await this.wallet.credit(
-      {
-        userId,
-        currency: payout.currency,
-        amount: payout.amount,
-        reason: REASON.CLAIM,
-        /**
-         * The reward's own id. Unlike a rakeback accrual — which has no
-         * identity once consumed and has to bucket its key by the minute — a
-         * race prize is a row, so the key is exact: a replay returns the
-         * original movement no matter how much later it arrives.
-         */
-        idempotencyKey: `race-reward:${reward.id}`,
-        refType: 'RACE_REWARD',
-        refId: String(reward.id),
-        description: `${RACE_LABEL[reward.type] ?? 'Daily'} race — rank ${reward.rank}`,
-      },
-      { sourceService: 'user-service' }
-    );
+    const movement = await this.db.transaction(async (transaction) => {
+      const [affected] = await this.models.RaceReward.update(
+        { claimed: true, claimed_at: claimedAt },
+        { where: { id: rewardId, user_id: userId, claimed: false }, transaction }
+      );
 
-    /** Recorded on the row so a support desk can see the movement without a join. */
-    await this.models.RaceReward.update(
-      { balance_before: movement.previousBalance ?? null, balance_after: movement.newBalance ?? null },
-      { where: { id: reward.id } }
-    );
+      if (affected !== 1) throw errors.ALREADY_CLAIMED({ rewardId });
+
+      const moved = await this.wallet.credit(
+        {
+          userId,
+          currency: payout.currency,
+          amount: payout.amount,
+          reason: REASON.CLAIM,
+          /**
+           * The reward's own id. Unlike a rakeback accrual — which has no
+           * identity once consumed and has to bucket its key by the minute — a
+           * race prize is a row, so the key is exact: a replay returns the
+           * original movement no matter how much later it arrives.
+           */
+          idempotencyKey: `race-reward:${reward.id}`,
+          refType: 'RACE_REWARD',
+          refId: String(reward.id),
+          description: `${RACE_LABEL[reward.type] ?? 'Daily'} race — rank ${reward.rank}`,
+        },
+        { sourceService: 'user-service', transaction }
+      );
+
+      /** Recorded on the row so a support desk can see the movement without a join. */
+      await this.models.RaceReward.update(
+        { balance_before: moved.previousBalance ?? null, balance_after: moved.newBalance ?? null },
+        { where: { id: reward.id }, transaction }
+      );
+      return moved;
+    });
 
     this.logger?.info(
       { userId: String(userId), rewardId: reward.id, amount: String(reward.amount), ledgerId: movement.ledgerId },

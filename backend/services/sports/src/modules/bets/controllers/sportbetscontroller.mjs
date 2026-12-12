@@ -40,6 +40,9 @@ init_TotalExposure();
 init_db();
 import axios5 from "axios";
 import { Op as Op6, Sequelize as Sequelize2 } from "sequelize";
+// Per-bet trace logs: off unless SPORTS_BET_DEBUG=1 (sync stdout on every bet otherwise).
+var debugLog = process.env.SPORTS_BET_DEBUG === "1" ? console.log : () => {
+};
 var sportsDataSet = [
   { sid: 4, ename: "Cricket" },
   { sid: 1, ename: "Football" },
@@ -194,7 +197,7 @@ async function resolveRaceStartMs(eventid, sid) {
   return parseFeedIstTime(race.stime);
 }
 var getMarketNameFromGtype = ({ mname, gtype, nat, section }) => {
-  console.log("market name from gtype", { mname, gtype, nat, section });
+  debugLog("market name from gtype", { mname, gtype, nat, section });
   if (!mname || !gtype) return null;
   if (gtype === "match" || gtype === "match1") {
     let sections = [];
@@ -225,7 +228,7 @@ var getMarketNameFromGtype = ({ mname, gtype, nat, section }) => {
 };
 var checkUserBetLock = async (user_id, game_type, event_id = null, transaction = null, market_id = null) => {
   try {
-    console.log("[BetLock] checkUserBetLock CALLED:", { user_id, game_type, event_id, market_id });
+    debugLog("[BetLock] checkUserBetLock CALLED:", { user_id, game_type, event_id, market_id });
     if (!user_id || !game_type) {
       return {
         allowed: false,
@@ -280,7 +283,7 @@ var checkUserBetLock = async (user_id, game_type, event_id = null, transaction =
         }
         marketCondition = { market_name: { [Op6.in]: marketNames } };
       }
-      console.log("[BetLock] Checking market lock for user:", { user_id, event_id, market_id, game_type, marketCondition });
+      debugLog("[BetLock] Checking market lock for user:", { user_id, event_id, market_id, game_type, marketCondition });
       const userMarketLock = await UserEventMarketLocks_default.findOne({
         where: {
           account_id: user_id,
@@ -291,7 +294,7 @@ var checkUserBetLock = async (user_id, game_type, event_id = null, transaction =
         },
         transaction
       });
-      console.log("[BetLock] User market lock result:", userMarketLock ? userMarketLock.toJSON() : "NOT FOUND");
+      debugLog("[BetLock] User market lock result:", userMarketLock ? userMarketLock.toJSON() : "NOT FOUND");
       const user = await User_default.findOne({ where: { user_id }, attributes: ["parent_staff_id"], transaction });
       if (userMarketLock) {
         const parent = user?.parent_staff_id ? await Staff_default.findOne({ where: { staff_id: user.parent_staff_id }, attributes: ["level"], transaction }) : null;
@@ -301,28 +304,26 @@ var checkUserBetLock = async (user_id, game_type, event_id = null, transaction =
         };
       }
       if (user?.parent_staff_id) {
-        let staffId = user.parent_staff_id;
-        const visited = /* @__PURE__ */ new Set();
-        while (staffId && !visited.has(staffId)) {
-          visited.add(staffId);
-          const staffLock = await UserEventMarketLocks_default.findOne({
-            where: {
-              account_id: staffId,
-              account_type: "staff",
-              event_id: String(event_id),
-              ...marketCondition,
-              is_locked: true
-            },
-            transaction
-          });
-          const staff = await Staff_default.findOne({ where: { staff_id: staffId }, attributes: ["parent_id", "level"], transaction });
-          if (staffLock) {
-            return {
-              allowed: false,
-              message: MESSAGES.BET.GAME_LOCKED_CONTACT_UPLINE(uplineNo(staff?.level))
-            };
-          }
-          staffId = staff?.parent_id || null;
+        // One chain query + one lock query (was two queries per upline level); nearest lock wins.
+        const chain = await getStaffChain(user.parent_staff_id, transaction);
+        const staffLocks = await UserEventMarketLocks_default.findAll({
+          where: {
+            account_id: { [Op6.in]: chain.map((s) => s.staff_id) },
+            account_type: "staff",
+            event_id: String(event_id),
+            ...marketCondition,
+            is_locked: true
+          },
+          attributes: ["account_id"],
+          transaction
+        });
+        if (staffLocks.length) {
+          const locked = new Set(staffLocks.map((l) => String(l.account_id)));
+          const staff = chain.find((s) => locked.has(String(s.staff_id)));
+          return {
+            allowed: false,
+            message: MESSAGES.BET.GAME_LOCKED_CONTACT_UPLINE(uplineNo(staff?.level))
+          };
         }
       }
     }
@@ -335,23 +336,42 @@ var checkUserBetLock = async (user_id, game_type, event_id = null, transaction =
     };
   }
 };
+/* The upline staff chain from `startStaffId` upward, nearest first, in one query. Mirrors the old
+   per-level walk: each id is listed even when its row is missing or soft-deleted (level null),
+   and the walk stops there, at a null parent, or on a cycle. */
+var STAFF_CHAIN_SQL = `WITH RECURSIVE chain(staff_id, level, parent_id, depth, path) AS (
+    SELECT x.id, s.level, s.parent_id, 1, ARRAY[x.id]
+      FROM (SELECT CAST(:start AS INTEGER) AS id) x
+      LEFT JOIN staff s ON s.staff_id = x.id AND s."deletedAt" IS NULL
+    UNION ALL
+    SELECT c.parent_id, s.level, s.parent_id, c.depth + 1, c.path || c.parent_id
+      FROM chain c
+      LEFT JOIN staff s ON s.staff_id = c.parent_id AND s."deletedAt" IS NULL
+     WHERE c.parent_id IS NOT NULL AND NOT c.parent_id = ANY(c.path)
+  )
+  SELECT staff_id, level FROM chain ORDER BY depth`;
+var getStaffChain = (startStaffId, transaction = null) => db_default.query(STAFF_CHAIN_SQL, {
+  replacements: { start: startStaffId },
+  type: db_default.QueryTypes.SELECT,
+  transaction
+});
 var getAllAncestorStaffIds = async (userId, transaction = null) => {
-  let ancestors = [];
   let currentUser = await User_default.findOne({ where: { user_id: userId }, attributes: ["parent_staff_id"], transaction });
   if (!currentUser || !currentUser.parent_staff_id) return [];
-  let currentStaffId = currentUser.parent_staff_id;
-  while (currentStaffId) {
-    ancestors.push(currentStaffId);
-    const staff = await Staff_default.findOne({ where: { staff_id: currentStaffId }, attributes: ["parent_id"], transaction });
-    if (!staff || !staff.parent_id) break;
-    currentStaffId = staff.parent_id;
-  }
-  return ancestors;
+  return (await getStaffChain(currentUser.parent_staff_id, transaction)).map((s) => s.staff_id);
 };
+/* Same row and same columns as the old per-runner UserExposure.upsert: the conflict target is the
+   unique (user_id, match_id, team_name, game_type) index; the upsert updated only the fields passed. */
+var EXPOSURE_UPSERT_OPTS = (transaction) => ({
+  conflictAttributes: ["user_id", "match_id", "team_name", "game_type"],
+  updateOnDuplicate: ["exposure_amount", "match_title", "event_id", "category"],
+  validate: true,
+  transaction
+});
 var LINE_MARKET_DEFAULT_MIN_STAKE = Number(process.env.LINE_MARKET_MIN_STAKE) || 100;
 var LINE_MARKET_DEFAULT_MAX_STAKE = Number(process.env.LINE_MARKET_MAX_STAKE) || 1e5;
 var checkPlatformBetLock = async (sportsId, game_type, user_id, transaction = null) => {
-  console.log("check platform betlock ===> for ", { sportsId, game_type, user_id });
+  debugLog("check platform betlock ===> for ", { sportsId, game_type, user_id });
   try {
     if (!sportsId || !game_type || !user_id) {
       return {
@@ -473,7 +493,7 @@ var walletUpdate = async (wallet, balanceChange, transaction, context = {}) => {
   if (balanceChange < 0) {
     const releaseAmount = Math.abs(balanceChange);
   }
-  console.log(`[walletUpdate] Delta: ${balanceChange}, INR: ${wallet.inr}`);
+  debugLog(`[walletUpdate] Delta: ${balanceChange}, INR: ${wallet.inr}`);
 };
 var placeBet = async (req, res, opts) => {
   const options = opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
@@ -558,7 +578,7 @@ var placeBet = async (req, res, opts) => {
       section
     } = req.body;
     count = runners.length;
-    console.log("PLACE BET PAYLOAD RECEIVED:", req.body);
+    debugLog("PLACE BET PAYLOAD RECEIVED:", req.body);
     // `currency`; today's frontend still sends it as `original_currency` (INR).
     const currency = req.body.currency ?? original_currency;
     if (!currency || typeof currency !== "string") {
@@ -577,7 +597,7 @@ var placeBet = async (req, res, opts) => {
     const currency_amount = Number(stake_amount);
     stake_amount = await toInr(stake_amount, currency);
     const ip_address = req.headers["x-forwarded-for"]?.split(",")[0] || req.connection.remoteAddress || req.ip;
-    console.log("IP ADDRESS:", ip_address);
+    debugLog("IP ADDRESS:", ip_address);
     const browser = req.headers["user-agent"] || null;
     let effectiveLeagueName = null;
     try {
@@ -650,7 +670,7 @@ var placeBet = async (req, res, opts) => {
       }
     }
     const placedata = getMarketNameFromGtype({ mname, gtype, nat, section });
-    console.log("placedata", placedata);
+    debugLog("placedata", placedata);
     const virtualLimit = await BettingConfigService_default.getVirtualLimit(sid, effectiveLeagueName).catch(() => null);
     if (isLineMarket(market_type)) {
       const f2 = { ...await BettingConfigService_default.getMarketLimits(eventid, match_id).catch(() => ({})) };
@@ -666,7 +686,7 @@ var placeBet = async (req, res, opts) => {
       if (Number(f2?.max) > 0 && f2Stake > Number(f2.max)) {
         throw new Error(`Maximum bet amount is ${Number(f2.max)}`);
       }
-      console.log(`[placeBet] line market \u2014 feed min/max skipped (stake=${stake_amount}, min=${f2.min} max=${f2.max})`);
+      debugLog(`[placeBet] line market \u2014 feed min/max skipped (stake=${stake_amount}, min=${f2.min} max=${f2.max})`);
     } else {
       let limits = null;
       try {
@@ -685,7 +705,7 @@ var placeBet = async (req, res, opts) => {
       const stakeNum = Number(stake_amount);
       const skipMin = is_cashout === true || skipMinStakeOpt;
       if (limits) {
-        console.log(`[placeBet] Limits for ${limits.marketName}: min=${limits.minLimit} max=${limits.maxLimit} stake=${stakeNum}${skipMin ? " (cashout \u2014 min skipped)" : ""}`);
+        debugLog(`[placeBet] Limits for ${limits.marketName}: min=${limits.minLimit} max=${limits.maxLimit} stake=${stakeNum}${skipMin ? " (cashout \u2014 min skipped)" : ""}`);
         if (!skipMin && limits.minLimit > 0 && stakeNum < limits.minLimit) {
           throw new Error(`Minimum bet amount is ${limits.minLimit}`);
         }
@@ -716,7 +736,7 @@ var placeBet = async (req, res, opts) => {
       }
       if (raceStartMs != null) {
         const minutesToOff = (raceStartMs - Date.now()) / 6e4;
-        console.log(`[placeBet] Race window: gmid=${eventid} minutesToOff=${minutesToOff.toFixed(1)} window=${RACE_BET_WINDOW_MINUTES}`);
+        debugLog(`[placeBet] Race window: gmid=${eventid} minutesToOff=${minutesToOff.toFixed(1)} window=${RACE_BET_WINDOW_MINUTES}`);
         if (minutesToOff > RACE_BET_WINDOW_MINUTES) {
           throw new Error(`Bet will be accepted ${RACE_BET_WINDOW_MINUTES} minutes before the market starts, Thanks.`);
         }
@@ -750,14 +770,14 @@ var placeBet = async (req, res, opts) => {
     const stake = Number(stake_amount);
     const oddN = Number(odds);
     let betTypeLower = (bet_type || "").toLowerCase().trim();
-    console.log("Bet details:", { stake, oddN, betTypeLower, game_type });
+    debugLog("Bet details:", { stake, oddN, betTypeLower, game_type });
     if (game_type === "BOOKMAKER") {
       game_type = "BM";
     }
     if (game_type === "FANCY") {
       game_type = "FAN";
     }
-    console.log("Normalized game_type:", game_type);
+    debugLog("Normalized game_type:", game_type);
     const isYesNo = betTypeLower === "yes" || betTypeLower === "no";
     const isFancy = game_type === "FAN" || game_type === "MO" && isYesNo;
     const isBookmaker = game_type === "BM";
@@ -775,7 +795,7 @@ var placeBet = async (req, res, opts) => {
     const wallet = await Credits_default.findOne({ where: { uid: user_id }, transaction, lock: transaction.LOCK.UPDATE });
     if (!wallet) throw new Error("Wallet not found");
     const currentInr = Number(wallet.inr || 0);
-    console.log("Current wallet balance:", currentInr);
+    debugLog("Current wallet balance:", currentInr);
     const isBadlo = isBadloBet({ badlo }) || String(market_type || "").toLowerCase() === "badlo";
     const exposureIds = exposureIdentity({ marketType: market_type, selectionName: selection_name, badlo: isBadlo });
     const exposureGameType = exposureIds.game_type;
@@ -790,7 +810,7 @@ var placeBet = async (req, res, opts) => {
     });
     const oldExposures = {};
     oldExposuresRows.forEach((r) => oldExposures[r.team_name] = Number(r.exposure_amount));
-    console.log("OLD EXPOSURES:", oldExposures);
+    debugLog("OLD EXPOSURES:", oldExposures);
     let newExposures = { ...oldExposures };
     const sel = exposureIds.team_name != null ? String(exposureIds.team_name) : (selection_name || "").toString();
     const selLower = sel.trim().toLowerCase();
@@ -1716,18 +1736,18 @@ var placeBet = async (req, res, opts) => {
       throw new Error(MESSAGES.BET.GAME_SUSPEND);
     }
     if (isFancyMarketType) {
-      console.log("marketsforfancy", marketsforfancy);
-      console.log("market_type", market_type);
+      debugLog("marketsforfancy", marketsforfancy);
+      debugLog("market_type", market_type);
       const S = Number(stake);
       let L = Number(lay_size);
       let B = Number(back_size);
       if (market_type === "fancy1" || market_type === "oddeven") {
-        console.log("runner_odds", oddN);
+        debugLog("runner_odds", oddN);
         L = (oddN - 1) * 100;
         B = (oddN - 1) * 100;
-        console.log("oddeven hit ");
-        console.log("L", L);
-        console.log("B", B);
+        debugLog("oddeven hit ");
+        debugLog("L", L);
+        debugLog("B", B);
       }
       let layword = sel + "lay";
       let backword = sel + "back";
@@ -1749,11 +1769,11 @@ var placeBet = async (req, res, opts) => {
         newExposures[layword] = (oldExposures[layword] || 0) + stake;
         newExposures[backword] = (oldExposures[backword] || 0) - stake;
       } else {
-        console.log("oldExposures", oldExposures);
+        debugLog("oldExposures", oldExposures);
         let layExp = Number(oldExposures?.[layword] || 0);
         let backExp = Number(oldExposures?.[backword] || 0);
-        console.log("layExp", layExp);
-        console.log("backExp", backExp);
+        debugLog("layExp", layExp);
+        debugLog("backExp", backExp);
         const layRisk = market_type === "fancy1" || market_type === "oddeven" ? S * L / 100 : S * L / 100;
         const backWin = market_type === "fancy1" || market_type === "oddeven" ? S * B / 100 : S * B / 100;
         if (market_type === "oddeven") {
@@ -1773,8 +1793,8 @@ var placeBet = async (req, res, opts) => {
             backExp += backWin;
           }
         }
-        console.log("layExp", layExp);
-        console.log("backExp", backExp);
+        debugLog("layExp", layExp);
+        debugLog("backExp", backExp);
         newExposures[layword] = layExp;
         newExposures[backword] = backExp;
         let stakeKey = sel + "totalstake";
@@ -1859,7 +1879,7 @@ var placeBet = async (req, res, opts) => {
         } else {
           newExposures[sel] = worstCase;
         }
-        console.log("[FANCY EXPOSURE TRACK]", {
+        debugLog("[FANCY EXPOSURE TRACK]", {
           selection: sel,
           betType: betTypeLower,
           stake: S,
@@ -1882,7 +1902,7 @@ var placeBet = async (req, res, opts) => {
       });
     } else if (normGameType === "BM") {
       const newodds = normalizeOdds(oddN);
-      console.log(`Normalized BM odds: ${oddN} \u2192 ${newodds}`);
+      debugLog(`Normalized BM odds: ${oddN} \u2192 ${newodds}`);
       newExposures = calculateRunnerExposure({
         runners,
         selectedRunner: sel,
@@ -1930,7 +1950,7 @@ var placeBet = async (req, res, opts) => {
       }
     } else if (isFancyMatch(market_type, marketsforBMfancy)) {
       const newodds = normalizeOdds(oddN);
-      console.log(`Normalized BM odds: ${oddN} \u2192 ${newodds}`);
+      debugLog(`Normalized BM odds: ${oddN} \u2192 ${newodds}`);
       newExposures = calculateRunnerExposure({
         runners,
         selectedRunner: sel,
@@ -1951,7 +1971,7 @@ var placeBet = async (req, res, opts) => {
     } else {
       throw new Error(`bet is closed for this market`);
     }
-    console.log("NEW EXPOSURES:", newExposures);
+    debugLog("NEW EXPOSURES:", newExposures);
     let balanceChange = 0;
     if (isFancyMarketType) {
       const oldNegs = Object.entries(oldExposures).filter(([key, val]) => key === sel && val < 0).map(([, val]) => val);
@@ -1959,12 +1979,12 @@ var placeBet = async (req, res, opts) => {
       const oldMax = oldNegs.length ? Math.abs(Math.min(...oldNegs)) : 0;
       const newMax = newNegs.length ? Math.abs(Math.min(...newNegs)) : 0;
       const liabInc = newMax - oldMax;
-      console.log("LIABILITY CALCULATION (MO/BM):");
-      console.log("- Old liabilities:", oldNegs);
-      console.log("- New liabilities:", newNegs);
-      console.log("- Old total liability (blocked):", oldMax);
-      console.log("- New total liability (to block):", newMax);
-      console.log("- Liability change:", liabInc);
+      debugLog("LIABILITY CALCULATION (MO/BM):");
+      debugLog("- Old liabilities:", oldNegs);
+      debugLog("- New liabilities:", newNegs);
+      debugLog("- Old total liability (blocked):", oldMax);
+      debugLog("- New total liability (to block):", newMax);
+      debugLog("- Liability change:", liabInc);
       if (Object.keys(oldExposures).length === 0) balanceChange = newMax;
       else if (liabInc > 0) balanceChange = liabInc;
       else if (liabInc < 0) balanceChange = liabInc;
@@ -1975,34 +1995,33 @@ var placeBet = async (req, res, opts) => {
       const oldMax = oldNegs.length ? Math.abs(Math.min(...oldNegs)) : 0;
       const newMax = newNegs.length ? Math.abs(Math.min(...newNegs)) : 0;
       const liabInc = newMax - oldMax;
-      console.log("LIABILITY CALCULATION (MO/BM):");
-      console.log("- Old liabilities:", oldNegs);
-      console.log("- New liabilities:", newNegs);
-      console.log("- Old total liability (blocked):", oldMax);
-      console.log("- New total liability (to block):", newMax);
-      console.log("- Liability change:", liabInc);
+      debugLog("LIABILITY CALCULATION (MO/BM):");
+      debugLog("- Old liabilities:", oldNegs);
+      debugLog("- New liabilities:", newNegs);
+      debugLog("- Old total liability (blocked):", oldMax);
+      debugLog("- New total liability (to block):", newMax);
+      debugLog("- Liability change:", liabInc);
       if (Object.keys(oldExposures).length === 0) balanceChange = newMax;
       else if (liabInc > 0) balanceChange = liabInc;
       else if (liabInc < 0) balanceChange = liabInc;
       if (balanceChange > 0 && currentInr < balanceChange) throw new Error("Bet not confirm check balance.");
     }
-    console.log("FINAL BALANCE CHANGE:", balanceChange, "(+deduct, -release)");
-    for (const [name, amt] of Object.entries(newExposures)) {
-      await UserExposure_default.upsert(
-        {
-          user_id,
-          match_id,
-          team_name: name,
-          exposure_amount: amt,
-          match_title,
-          game_type: exposureGameType,
-          event_id: eventid,
-          category: "sports"
-        },
-        { transaction }
-      );
-    }
-    console.log("het");
+    debugLog("FINAL BALANCE CHANGE:", balanceChange, "(+deduct, -release)");
+    // One INSERT ... ON CONFLICT for all runners (was one upsert per runner).
+    await UserExposure_default.bulkCreate(
+      Object.entries(newExposures).map(([name, amt]) => ({
+        user_id,
+        match_id,
+        team_name: name,
+        exposure_amount: amt,
+        match_title,
+        game_type: exposureGameType,
+        event_id: eventid,
+        category: "sports"
+      })),
+      EXPOSURE_UPSERT_OPTS(transaction)
+    );
+    debugLog("het");
     let singleBetLiability;
     if (market_type === "oddeven") {
       singleBetLiability = stake;
@@ -2027,7 +2046,7 @@ var placeBet = async (req, res, opts) => {
     } else {
       singleBetLiability = betTypeLower === "back" || betTypeLower === "yes" ? stake : size * stake / 100;
     }
-    console.log("tesr", singleBetLiability);
+    debugLog("tesr", singleBetLiability);
     let fixed = 0;
     if (!isFancyMarketType) {
       size = 0;
@@ -2103,21 +2122,21 @@ var placeBet = async (req, res, opts) => {
       newBet
     });
     const betExposureValues = Object.values(newExposures);
-    console.log("NEW EXPOSURES FOR THIS BET:", newExposures);
-    console.log("EXPOSURE VALUES:", betExposureValues);
+    debugLog("NEW EXPOSURES FOR THIS BET:", newExposures);
+    debugLog("EXPOSURE VALUES:", betExposureValues);
     let betNetExposure = 0;
     if (betExposureValues.length > 0) {
       const minValue = Math.min(...betExposureValues);
       betNetExposure = minValue < 0 ? Math.abs(minValue) : 0;
     }
-    console.log("NET EXPOSURE OF THIS BET:", betNetExposure);
+    debugLog("NET EXPOSURE OF THIS BET:", betNetExposure);
     const exposureResults = await db_default.query(TOTAL_EXPOSURE_SQL, {
       replacements: { user_id },
       type: db_default.QueryTypes.SELECT,
       transaction
     });
     const totalUserExposure = parseFloat(exposureResults[0]?.total_exposure) || 0;
-    console.log("Calculated Total User Exposure (Net):", totalUserExposure);
+    debugLog("Calculated Total User Exposure (Net):", totalUserExposure);
     // Parent ki set ki hui exposure limit (credits.exposure_limit). Throw = poora bet rollback.
     if (exposureLimitExceeded({
       limit: wallet.exposure_limit,
@@ -2133,16 +2152,16 @@ var placeBet = async (req, res, opts) => {
       },
       { transaction }
     );
-    console.log(`\u2705 TotalExposure upserted for user ${user_id}: ${totalUserExposure}`);
+    debugLog(`\u2705 TotalExposure upserted for user ${user_id}: ${totalUserExposure}`);
     if (!externalTx) {
       await transaction.commit();
       pushBalance(user_id);
     }
     const newBalance = balanceChange !== 0 ? currentInr - balanceChange : currentInr;
-    console.log("Transaction completed successfully");
-    console.log("Old balance:", currentInr);
-    console.log("New balance:", newBalance);
-    console.log("Actual balance delta:", newBalance - currentInr);
+    debugLog("Transaction completed successfully");
+    debugLog("Old balance:", currentInr);
+    debugLog("New balance:", newBalance);
+    debugLog("Actual balance delta:", newBalance - currentInr);
     return res.json({
       success: true,
       exposure: { [match_id]: { match_title, teams: newExposures } },
@@ -2231,7 +2250,7 @@ var placeCombinedBet = async (req, res) => {
         selection_name: first.selection_name
       });
       if (limits) {
-        console.log(`[placeCombinedBet] Limits for ${limits.marketName}: min=${limits.minLimit} max=${limits.maxLimit} total=${totalStake}`);
+        debugLog(`[placeCombinedBet] Limits for ${limits.marketName}: min=${limits.minLimit} max=${limits.maxLimit} total=${totalStake}`);
         if (limits.minLimit > 0 && totalStake < limits.minLimit) {
           return res.status(400).json({ success: false, error: `Minimum bet amount is ${limits.minLimit}` });
         }
@@ -2245,7 +2264,7 @@ var placeCombinedBet = async (req, res) => {
     for (const leg of legs) {
       const d = await checkBetLive(leg);
       if (!d.accept) {
-        console.log(`[placeCombinedBet] \u2717 rejected user=${user_id} gmid=${leg.eventid} market=${leg.match_id} sel=${leg.selection_id} code=${d.code}`);
+        debugLog(`[placeCombinedBet] \u2717 rejected user=${user_id} gmid=${leg.eventid} market=${leg.match_id} sel=${leg.selection_id} code=${d.code}`);
         return res.status(400).json({ success: false, error: `${leg.selection_name}: ${d.message}`, code: d.code });
       }
     }
@@ -2324,7 +2343,7 @@ var cancelBet = async (req, res) => {
       await transaction.rollback();
       return res.status(400).json({ success: false, error: "Only match-odds unmatched bets can be cancelled" });
     }
-    console.log(`[cancelBet] user=${user_id} bet=${bet_id} market=${bet.market_type} match=${bet.match_id}`);
+    debugLog(`[cancelBet] user=${user_id} bet=${bet_id} market=${bet.market_type} match=${bet.match_id}`);
     bet.status = "cancelled";
     bet.result_status = "cancelled";
     bet.updated_at = /* @__PURE__ */ new Date();
@@ -2366,29 +2385,27 @@ var cancelBet = async (req, res) => {
     for (const name of /* @__PURE__ */ new Set([...Object.keys(oldExposures), ...Object.keys(replayed)])) {
       newExposures[name] = Number((replayed[name] || 0).toFixed(2));
     }
-    console.log("[cancelBet] OLD EXPOSURES:", oldExposures);
-    console.log("[cancelBet] RECOMPUTED EXPOSURES:", newExposures);
-    for (const [name, amt] of Object.entries(newExposures)) {
-      await UserExposure_default.upsert(
-        {
-          user_id,
-          match_id: bet.match_id,
-          team_name: name,
-          exposure_amount: amt,
-          match_title: bet.match_title,
-          game_type: cancelExpGameType,
-          event_id: bet.eventid,
-          category: "sports"
-        },
-        { transaction }
-      );
-    }
+    debugLog("[cancelBet] OLD EXPOSURES:", oldExposures);
+    debugLog("[cancelBet] RECOMPUTED EXPOSURES:", newExposures);
+    await UserExposure_default.bulkCreate(
+      Object.entries(newExposures).map(([name, amt]) => ({
+        user_id,
+        match_id: bet.match_id,
+        team_name: name,
+        exposure_amount: amt,
+        match_title: bet.match_title,
+        game_type: cancelExpGameType,
+        event_id: bet.eventid,
+        category: "sports"
+      })),
+      EXPOSURE_UPSERT_OPTS(transaction)
+    );
     const oldNegs = Object.values(oldExposures).filter((x) => x < 0);
     const newNegs = Object.values(newExposures).filter((x) => x < 0);
     const oldMax = oldNegs.length ? Math.abs(Math.min(...oldNegs)) : 0;
     const newMax = newNegs.length ? Math.abs(Math.min(...newNegs)) : 0;
     const refund = Number((oldMax - newMax).toFixed(2));
-    console.log(`[cancelBet] Liability: old=${oldMax} new=${newMax} refund=${refund}`);
+    debugLog(`[cancelBet] Liability: old=${oldMax} new=${newMax} refund=${refund}`);
     // OLD (Wallets.cash):
     /*
     const wallet = await Wallet_default.findOne({
@@ -2426,7 +2443,7 @@ var cancelBet = async (req, res) => {
     await TotalExposure_default.upsert({ user_id, total_exposure: totalUserExposure }, { transaction });
     await transaction.commit();
     pushBalance(user_id);
-    console.log(`[cancelBet] \u2705 bet=${bet_id} refund=${refund} newBalance=${newBalance} totalExposure=${totalUserExposure}`);
+    debugLog(`[cancelBet] \u2705 bet=${bet_id} refund=${refund} newBalance=${newBalance} totalExposure=${totalUserExposure}`);
     return res.json({
       success: true,
       cancelled_bet_id: bet.id,

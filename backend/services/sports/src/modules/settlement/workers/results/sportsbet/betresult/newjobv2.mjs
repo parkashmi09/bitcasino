@@ -338,6 +338,12 @@ var lastPruneAt = 0;
 var lastHeartbeatAt = 0;
 var HEARTBEAT_MS = +(process.env.HEARTBEAT_MS || 6e4);
 var lastScanWrite = /* @__PURE__ */ new Map();
+// An entry older than SCAN_WRITE_MS forces a write anyway, so dropping it changes nothing; this
+// keeps finished events from piling up in the Map.
+setInterval(() => {
+  const cutoff = Date.now() - SCAN_WRITE_MS;
+  for (const [key, entry] of lastScanWrite) if (entry.at < cutoff) lastScanWrite.delete(key);
+}, Math.max(SCAN_WRITE_MS, 6e4)).unref();
 var autoVoid = createAutoVoid({ log });
 async function runOnce() {
   const t0 = Date.now();

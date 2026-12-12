@@ -3,7 +3,7 @@ import { db_default } from "../../config/db.mjs";
 import { getAutoVoidConfig, AutoVoidConfig_default } from "../../models/admin/AutoVoidConfig.mjs";
 import { SportsAutoVoidState_default } from "../../models/user/SportsAutoVoidState.mjs";
 import { voidOpenMarket } from "../../services/admin/sportsMarketVoidService.mjs";
-import { isPerSelectionMarket } from "../../helper/exposureBucket.mjs";
+import { isPerSelectionMarket } from "../../../../../../lib/helper/exposureBucket.mjs"; // the shared copy (the worker copies had drifted)
 import { VOID_TYPES } from "../../models/admin/BetVoidAudit.mjs";
 
 var ANCHOR_MARKETS = {

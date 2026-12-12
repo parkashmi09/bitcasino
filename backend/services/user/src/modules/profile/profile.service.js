@@ -1,10 +1,12 @@
 'use strict';
 
 const { Op, fn, col, where } = require('@ibitplay/db');
-const { verifyPassword } = require('@ibitplay/auth');
+const { verifyPassword, assertPlayerCapability } = require('@ibitplay/auth');
+const { ValidationError } = require('@ibitplay/common');
 
 const errors = require('./profile.errors');
 const avatarErrors = require('./avatar.errors');
+const { username: usernameSchema } = require('./profile.validators');
 const { resolveVipLadder, operatorSettings } = require('@ibitplay/common');
 const { resolveReferrerOwner, resolveBranchByCode, referralLinkFor } = require('../affiliate/referrerResolver');
 
@@ -236,7 +238,8 @@ class ProfileService {
     if (String(user.phone ?? '').trim()) throw errors.PHONE_ALREADY_SET();
 
     const taken = await this.models.Users.findOne({
-      where: { phone, id: { [Op.ne]: userId } },
+      // Another account's username counts too: login matches name and phone alike.
+      where: { [Op.or]: [{ phone }, where(fn('LOWER', col('name')), String(phone).toLowerCase())], id: { [Op.ne]: userId } },
       attributes: ['id'],
       raw: true,
     });
@@ -255,14 +258,24 @@ class ProfileService {
    * `player` both resolve at login and would be ambiguous.
    */
   async update(userId, changes) {
+    // Here, not only on PUT /profile: the EDIT_ACCOUNT socket reaches this with neither guard.
+    await assertPlayerCapability(userId, 'profileEdit');
+    if (changes.username !== undefined) {
+      const parsed = usernameSchema.safeParse(changes.username);
+      if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Validation failed');
+      changes = { ...changes, username: parsed.data };
+    }
+
     const user = await this.models.Users.findByPk(userId);
     if (!user) throw errors.USER_NOT_FOUND({ userId });
 
     if (changes.username && changes.username !== user.name) {
+      // Cross-column too: login matches name, email and phone alike (auth.service.js login).
+      const lowered = changes.username.toLowerCase();
       const taken = await this.models.Users.findOne({
         where: {
           [Op.and]: [
-            where(fn('LOWER', col('name')), changes.username.toLowerCase()),
+            { [Op.or]: [where(fn('LOWER', col('name')), lowered), { email: lowered }, { phone: changes.username }] },
             { id: { [Op.ne]: userId } },
           ],
         },

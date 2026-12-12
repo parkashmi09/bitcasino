@@ -67,6 +67,6 @@ test('matched-bets/all fails closed when the staff tree cannot be resolved', asy
 
 test('getMatchedBetsByEvent filters user_id by the route scope', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../odds-events/controllers/cricketController.mjs'), 'utf8');
-  const fn = src.slice(src.indexOf('getMatchedBetsByEvent:'), src.indexOf('getOpenBetsByEvent:'));
+  const fn = src.slice(src.indexOf('getMatchedBetsByEvent:'), src.indexOf('getUserOpenBetsForEvent:'));
   assert.match(fn, /Array\.isArray\(req\.visibleUserIds\) \? \{ user_id: \{ \[Op4\.in\]: req\.visibleUserIds \} \} : \{\}/);
 });

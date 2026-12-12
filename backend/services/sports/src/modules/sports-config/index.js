@@ -18,4 +18,20 @@ module.exports = {
   routers: {
     admin: require('./routes/admin.routes'),
   },
+
+  /**
+   * Per-event bet-limit overrides of finished matches: stamped when the match leaves the board,
+   * deleted BET_LIMIT_GRACE_MINUTES later (lib/jobs/betLimitCleanupJob.mjs). Runs in sports-worker,
+   * which skips a tick while the previous run is still going.
+   */
+  jobs: [
+    {
+      name: 'sports-config:bet-limit-cleanup',
+      intervalMs: Number(process.env.BET_LIMIT_CLEANUP_INTERVAL_MS || 60 * 1000),
+      run: async () => {
+        const { runBetLimitCleanup } = require('../../lib/jobs/betLimitCleanupJob.mjs');
+        return runBetLimitCleanup();
+      },
+    },
+  ],
 };

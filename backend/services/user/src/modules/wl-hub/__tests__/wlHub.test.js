@@ -299,6 +299,23 @@ test('whitelabel gateway payments through the parent', async (t) => {
     assert.equal(await companyBalance(), '1000.00000000');
   });
 
+  await t.test('a gateway call that throws leaves the parent order pending (audit money #1)', async () => {
+    const whitelabel = { id: wlId, plan: whitelabelPlan.cleanPlan(plan), terms };
+    const timeout = { post: async () => { throw new Error('socket hang up'); } };
+    const parentOrders = new PaymentOrdersService({ ...parentDeps, http: timeout });
+    await assert.rejects(() => parentOrders.hubDeposit({ whitelabel, provider: 'f2pay', copyReference: 'DEP_THROW_1', userId: String(uid), currency: 'INR', amount: '100' }));
+    assert.equal((await order('DEP_THROW_1')).status, 'pending');
+    const sent = await parentOrders.hubPayout({ whitelabel, provider: 'f2pay', copyReference: 'WD_THROW_1', userId: String(uid), currency: 'INR', amount: '100', method: 'imps', details: BANK, chargePct: '5' });
+    assert.equal(sent.ok, true, 'unknown is not a refusal: the copy keeps the balance held');
+    const wlOrder = await order('WD_THROW_1');
+    assert.equal(wlOrder.status, 'pending');
+    // An order already failed (the copy refunded) that the provider then reports paid: alert, no settle.
+    await q(`UPDATE whitelabel_gateway_orders SET status = 'failed' WHERE id = :id`, { id: wlOrder.id });
+    const late = await parentPsp.handlePayoutCallback({ provider: 'f2pay', body: f2paySigned({ mchOrderNo: wlOrder.reference, status: 'Completed', amount: '100.00' }), ip: '203.0.113.9' });
+    assert.equal(late.conflict, true);
+    assert.equal((await order('WD_THROW_1')).status, 'failed');
+  });
+
   await t.test('the parent refuses a gateway the plan leaves out, a changed charge, and a bad signature', async () => {
     const whitelabel = { id: wlId, plan: whitelabelPlan.cleanPlan(plan), terms };
     const parentOrders = new PaymentOrdersService(parentDeps);

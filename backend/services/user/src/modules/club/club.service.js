@@ -320,7 +320,8 @@ class ClubService {
   }
 
   /** @legacy GET /clubmembership/club_memberships/fetch */
-  async listMembers({ clubId, role, limit = 50, offset = 0 }) {
+  async listMembers({ clubId, role, limit = 50, offset = 0, actorId = null }) {
+    const viewer = await this.#clubViewer(clubId, actorId);
     const { rows, count } = await this.models.ClubMembership.findAndCountAll({
       where: { club_id: clubId, ...(role ? { role } : {}) },
       order: [['joined_at', 'DESC']],
@@ -340,6 +341,8 @@ class ClubService {
       total: count,
       rows: rows.map((r) => ({
         ...this.#shapeMembership(r),
+        // A plain member sees their own recruitment code only; the leader and staff see all.
+        ...(viewer.all || String(r.user_id) === String(actorId) ? {} : { agentCode: null }),
         // Name and level only. The legacy generic fetch returned whole rows.
         user: byId.get(String(r.user_id))
           ? { id: r.user_id, name: byId.get(String(r.user_id)).name, level: byId.get(String(r.user_id)).level }
@@ -409,9 +412,15 @@ class ClubService {
   }
 
   /** @legacy GET /clubmembership/club_earnings_log/fetch */
-  async earningsLog({ clubId, paid, limit = 50, offset = 0 }) {
+  async earningsLog({ clubId, paid, limit = 50, offset = 0, actorId = null }) {
+    const viewer = await this.#clubViewer(clubId, actorId);
     const { rows, count } = await this.models.ClubEarningsLog.findAndCountAll({
-      where: { club_id: clubId, ...(paid !== undefined ? { paid } : {}) },
+      where: {
+        club_id: clubId,
+        ...(paid !== undefined ? { paid } : {}),
+        // A plain member sees their own earnings, not the other members'.
+        ...(viewer.all ? {} : { beneficiary_id: actorId }),
+      },
       order: [['created_at', 'DESC']],
       limit,
       offset,
@@ -570,6 +579,25 @@ class ClubService {
       throw errors.NOT_CLUB_OWNER({ clubId });
     }
     return club;
+  }
+
+  /**
+   * Who may read a club's members / earnings: staff (`actorId` null) and the leader see all
+   * (`{ all: true }`), a member of that club sees their own share (`{ all: false }`), anyone
+   * else is refused.
+   */
+  async #clubViewer(clubId, actorId) {
+    if (actorId == null) return { all: true };
+    const club = await this.models.Clubs.findByPk(clubId, { raw: true });
+    if (!club) throw errors.CLUB_NOT_FOUND({ clubId });
+    if (Number(club.owner_id) === Number(actorId)) return { all: true };
+    const membership = await this.models.ClubMembership.findOne({
+      where: { user_id: actorId, club_id: clubId },
+      attributes: ['id'],
+      raw: true,
+    });
+    if (!membership) throw errors.NOT_A_MEMBER({ userId: actorId });
+    return { all: false };
   }
 
   /**

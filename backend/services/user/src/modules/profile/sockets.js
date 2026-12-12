@@ -134,7 +134,7 @@ function register({ on, deps }) {
 
         return ok({ profile: result });
       } catch (error) {
-        if (error.code?.startsWith('PROFILE_') || error.code?.startsWith('EMAIL_')) return refuse(error);
+        if (error.code?.startsWith('PROFILE_') || error.code?.startsWith('EMAIL_') || error.code === 'VALIDATION_ERROR') return refuse(error);
         throw error;
       }
     },

@@ -113,8 +113,20 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
           .catch(() => undefined)
           .then(() => location.assign('/branch/login'))
       }
-    } else if (res.status === 401 && typeof window !== 'undefined' && !location.pathname.startsWith('/login') && error.code === 'UNAUTHENTICATED') {
-      location.assign(`/login?next=${encodeURIComponent(location.pathname)}`)
+    } else if (
+      res.status === 401 &&
+      typeof window !== 'undefined' &&
+      !location.pathname.startsWith('/login') &&
+      (error.code === 'UNAUTHENTICATED' || error.code === 'UNAUTHORIZED' || error.details?.code === 'SESSION_REVOKED')
+    ) {
+      const next = `/login?next=${encodeURIComponent(location.pathname)}`
+
+      // A revoked session's cookie still looks valid to proxy.ts, which would bounce /login back: clear it first.
+      if (error.code === 'UNAUTHENTICATED') location.assign(next)
+      else
+        void fetch('/api/auth/logout', { method: 'POST' })
+          .catch(() => undefined)
+          .then(() => location.assign(next))
     }
 
     // A password somebody else chose (new account, or reset by a superior): the platform refuses

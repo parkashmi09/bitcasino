@@ -1,9 +1,14 @@
 import { serverConfig } from '@/configs/site'
+import { rejectCrossSite } from '@/lib/auth/sameOrigin'
 import { clearSessionToken, readSessionToken } from '@/lib/auth/session'
 
 export const dynamic = 'force-dynamic'
 
-export async function POST() {
+export async function POST(req: Request) {
+  const refused = rejectCrossSite(req, { json: false })
+
+  if (refused) return refused
+
   const token = await readSessionToken(serverConfig.branchCookieName)
 
   if (token) {

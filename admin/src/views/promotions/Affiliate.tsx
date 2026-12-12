@@ -25,6 +25,7 @@ import { useApi, useApiMutation, useListState, usePagedApi } from '@/hooks/use-a
 import { api } from '@/lib/api/client'
 import { formatNumber } from '@/lib/format'
 import { check } from '@/lib/validate'
+import { TxnPasswordLabel } from '@/views/finance/StaffFloat'
 import AffiliateSettings from '@/views/site-config/AffiliateSettings'
 import RewardStats from './RewardStats'
 import type { AffiliateMember, AffiliateReward, AffiliateStats, AffiliateTeam, AffiliateTeamMember, AffiliateTop } from './types'
@@ -123,14 +124,14 @@ const Rewards = () => {
   const [owner, setOwner] = useState('')
   const list = usePagedApi<AffiliateReward>('admin/user/affiliate/rewards', { limit, page, claimed: claimed === 'all' ? undefined : claimed === 'yes', owner: owner || undefined })
 
-  const [record, setRecord] = useState({ ownerName: '', memberName: '', referralCode: '', amount: '', coin: '' })
+  const [record, setRecord] = useState({ ownerName: '', memberName: '', referralCode: '', amount: '', transactionPassword: '' })
   const [unlockName, setUnlockName] = useState('')
 
   const recordM = useApiMutation({
-    fn: () => api.post('admin/user/affiliate/rewards', { ownerName: record.ownerName, memberName: record.memberName, referralCode: record.referralCode, amount: record.amount, ...(record.coin ? { coin: record.coin } : {}) }),
+    fn: () => api.post('admin/user/affiliate/rewards', { ownerName: record.ownerName, memberName: record.memberName, referralCode: record.referralCode, amount: record.amount, transactionPassword: record.transactionPassword }),
     invalidate: INVALIDATE,
     success: 'Reward recorded',
-    onSuccess: () => setRecord({ ownerName: '', memberName: '', referralCode: '', amount: '', coin: '' })
+    onSuccess: () => setRecord({ ownerName: '', memberName: '', referralCode: '', amount: '', transactionPassword: '' })
   })
 
   const unlockM = useApiMutation({
@@ -189,7 +190,7 @@ const Rewards = () => {
             <FormDialog
               trigger={<Button size='sm'><PlusIcon /> Record reward</Button>}
               title='Record a manual reward'
-              description='Writes a reward row in the ledger for a referrer / member pair. Amount is a decimal string.'
+              description="Writes a reward row in the ledger for a referrer / member pair, paid in the site's reward currency. Needs wallet credit permission."
               submitLabel='Record'
               onSubmit={() => recordM.mutateAsync()}
               validate={() => ({
@@ -197,7 +198,7 @@ const Rewards = () => {
                 'rw-member': check.required(record.memberName, 'Member username') || check.length(record.memberName, 'Member username', { max: 120 }),
                 'rw-code': check.required(record.referralCode, 'Referral code') || check.length(record.referralCode, 'Referral code', { max: 120 }),
                 'rw-amount': check.amount(record.amount),
-                'rw-coin': check.length(record.coin, 'Coin', { max: 10 })
+                'rw-tp': check.required(record.transactionPassword, 'Password')
               })}
             >
               <div className='grid grid-cols-2 gap-3'>
@@ -207,7 +208,7 @@ const Rewards = () => {
               <TextField id='rw-code' name='referralCode' label='Referral code' required maxLength={120} value={record.referralCode} onChange={e => setRecord({ ...record, referralCode: e.target.value })} />
               <div className='grid grid-cols-2 gap-3'>
                 <TextField id='rw-amount' name='amount' label='Amount' required placeholder='10.00' value={record.amount} onChange={e => setRecord({ ...record, amount: e.target.value })} />
-                <TextField id='rw-coin' label='Coin' placeholder='USDT' maxLength={10} value={record.coin} onChange={e => setRecord({ ...record, coin: e.target.value })} />
+                <TextField id='rw-tp' name='transactionPassword' label={<TxnPasswordLabel />} type='password' autoComplete='new-password' required value={record.transactionPassword} onChange={e => setRecord({ ...record, transactionPassword: e.target.value })} />
               </div>
             </FormDialog>
           </Can>

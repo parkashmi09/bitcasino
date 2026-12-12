@@ -9,10 +9,11 @@ import { TotalExposure_default } from "../../models/user/TotalExposure.mjs";
 import { CreditsLedger_default } from "../../models/user/CreditsLedger.mjs";
 import { exposureIdentity } from "../../helper/lineMarket.mjs";
 import { BADLO_EXPOSURE_GAME_TYPE } from "../../helper/badloMarket.mjs";
-import { isPerSelectionMarket, selectionExposureRows, releasableLiability, additiveBucketLiability } from "../../helper/exposureBucket.mjs";
+import { isPerSelectionMarket, selectionExposureRows, releasableLiability, additiveBucketLiability } from "../../../../../../lib/helper/exposureBucket.mjs"; // the shared copy (the worker copies had drifted)
 import { recalcTotalExposure } from "../../helper/totalExposure.mjs";
 import { newVoidGroupId, recordVoidAudit } from "./voidAuditService.mjs";
 import { VOID_TYPES } from "../../models/admin/BetVoidAudit.mjs";
+import { getPublisher } from "../../sportsbet/betresult/settlementQueue.mjs";
 
 import { Op } from "sequelize";
 var recordVoidRefund = async ({ uid, refundAmount, bet, actor, source = "manual_void", label = "MANUAL VOID" }, t) => {
@@ -55,6 +56,22 @@ var recordVoidRefund = async ({ uid, refundAmount, bet, actor, source = "manual_
   }, { transaction: t });
   return ledgerRow?.id ?? null;
 };
+/* Live balance push after the void commits, as settlement/services/sportsMarketVoidService.mjs does
+   with lib/helper/pushBalance (same payload: credits.inr + total_exposures). This worker has no
+   socket.io, so it publishes on Redis like the settlement worker's emitBalanceUpdate; the sports API
+   relays it (modules/bets/sockets.js). Fire-and-forget: a failed push never touches the void. */
+var BALANCE_UPDATES_CHANNEL = "socket:balance_updates";
+var pushBalance = (uid) => Promise.all([
+  Credits_default.findOne({ where: { uid }, attributes: ["inr"], raw: true }),
+  TotalExposure_default.findOne({ where: { user_id: uid }, attributes: ["total_exposure"], raw: true })
+]).then(([credits, total]) => getPublisher()?.publish(BALANCE_UPDATES_CHANNEL, JSON.stringify({
+  userId: uid,
+  balance: {
+    ...credits && { inr_balance: parseFloat(credits.inr || 0) },
+    exposure: total ? parseFloat(total.total_exposure) : 0
+  },
+  timestamp: (/* @__PURE__ */ new Date()).toISOString()
+}))).catch((err) => console.error("pushBalance failed:", uid, err.message));
 var voidOpenMarket = async ({
   match_id,
   market_type,
@@ -304,6 +321,7 @@ var voidOpenMarket = async ({
       auditedBets += a.userBets.length;
     }
     await t.commit();
+    userIds.forEach((uid) => pushBalance(uid));
     return { userIds, betsVoided: auditedBets, voidGroupId };
   } catch (error) {
     await t.rollback();

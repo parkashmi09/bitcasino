@@ -68,3 +68,20 @@ test('setPhone refuses an account that already has one, and a number in use', as
   await assert.rejects(clash.service.setPhone(1, '9876543210'), (e) => /PHONE_TAKEN/.test(e.code));
   assert.equal(clash.updates.length, 0);
 });
+
+/* Audit 2026-12-12 #3: ProfileService.update applies the PUT /profile username rule itself, so the
+   EDIT_ACCOUNT socket cannot set an empty / @-bearing name. */
+test('update: the username rule holds without the HTTP validator', async () => {
+  const { service, updates } = serviceWith({ user: { id: 1, name: 'old' } });
+  for (const bad of ['', 'a', 'x@y.co', 'has space']) {
+    await assert.rejects(service.update(1, { username: bad }), (e) => e.code === 'VALIDATION_ERROR', bad);
+  }
+  assert.deepEqual(updates, []);
+  await service.update(1, { username: '  newname ' });
+  assert.deepEqual(updates, [{ name: 'newname' }]);
+});
+
+test('update: a username another account uses as its phone is taken', async () => {
+  const { service } = serviceWith({ user: { id: 1, name: 'old' }, taken: { id: 2 } });
+  await assert.rejects(service.update(1, { username: '9876543210' }), (e) => /USERNAME_TAKEN/.test(e.code));
+});

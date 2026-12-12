@@ -94,7 +94,7 @@ const Login = () => {
       if (mustChange) {
         await request('admin/auth/first-login-password', {
           method: 'POST',
-          body: { email: identifier, currentPassword: password, newPassword }
+          body: { email: identifier, currentPassword: password, newPassword, ...(code ? { twoFactorCode: code } : {}) }
         })
 
         toast.success('Password changed. Sign in with the new one.')

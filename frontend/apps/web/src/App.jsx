@@ -1,55 +1,8 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Layout } from '@/components/layout/Layout';
 import { Home } from '@/pages/Home';
-import { Category } from '@/pages/Category';
-import { OriginalsPage } from '@/components/sections/OriginalsRail';
-import { Recent } from '@/pages/Recent';
-import { Favourites } from '@/pages/Favourites';
-import { Providers } from '@/pages/Providers';
-import { Provider } from '@/pages/Provider';
-import { Play } from '@/pages/Play';
-import { Sports } from '@/pages/Sports';
-import { Login } from '@/pages/Login';
-import { GoogleLogin } from '@/pages/GoogleLogin';
-import { SignUp } from '@/pages/SignUp';
-import { ForgotPassword } from '@/pages/ForgotPassword';
 import { NotFound } from '@/pages/NotFound';
-import { ProfileLayout } from '@/pages/ProfileLayout';
-import { Notifications } from '@/pages/Notifications';
-import { Rewards } from '@/pages/Rewards';
-import { Account } from '@/pages/Account';
-import { Boosts } from '@/pages/Boosts';
-import { Security } from '@/pages/Security';
-import { Refer } from '@/pages/Refer';
-import { Loyalty } from '@/pages/Loyalty';
-import { Settings } from '@/pages/Settings';
-import { Transactions } from '@/pages/Transactions';
-import { Blog } from '@/pages/Blog';
-import { BlogPost } from '@/pages/BlogPost';
-import { Promotions } from '@/pages/Promotions';
-import { Participations } from '@/pages/Participations';
-import { League } from '@/pages/League';
-import { PromotionDetail } from '@/pages/PromotionDetail';
-import { WeeklyRakeback } from '@/pages/WeeklyRakeback';
-import { SpinWheel } from '@/pages/SpinWheel';
-import { Raffle } from '@/pages/Raffle';
-import { Medals } from '@/pages/Medals';
-import { Vip } from '@/pages/Vip';
-import { Tournaments } from '@/pages/Tournaments';
-import { TournamentList } from '@/pages/TournamentList';
-import { TermsAndConditions } from '@/pages/TermsAndConditions';
-import { ResponsibleGaming } from '@/pages/ResponsibleGaming';
-import { SelfExclusion } from '@/pages/SelfExclusion';
-import { DisputeResolution } from '@/pages/DisputeResolution';
-import { AmlPolicy } from '@/pages/AmlPolicy';
-import { ProvablyFair } from '@/pages/ProvablyFair';
-import { RewardTerms } from '@/pages/RewardTerms';
-import { PrivacyPolicy } from '@/pages/PrivacyPolicy';
-import { BitcoinBreakdown } from '@/pages/BitcoinBreakdown';
-import { HelpCenter } from '@/pages/HelpCenter';
-import { HelpCategory } from '@/pages/HelpCategory';
-import { HelpArticle } from '@/pages/HelpArticle';
-import { OurLicense } from '@/pages/OurLicense';
 import { ScrollToTop } from '@/components/layout/ScrollToTop';
 import { RouteProgress } from '@/components/layout/RouteProgress';
 import { useDeferredLocation } from '@/hooks/useDeferredLocation';
@@ -62,6 +15,58 @@ import CookieConsent from '@/components/cookieConsent/CookieConsent';
 import { PushPrompt } from '@/components/layout/PushPrompt';
 import { RegionNotice } from '@/components/layout/RegionNotice';
 import { AGENT_AUTH_CLOSED, AGENT_BASE, AGENT_SITE } from '@/lib/agentBase';
+
+/* Route code-splitting: every page but the home page and the 404 is its own chunk, fetched on first
+   visit. `useDeferredLocation` swaps routes in a transition, so the current page stays up while one loads. */
+const page = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const Category = page(() => import('@/pages/Category'), 'Category');
+const OriginalsPage = page(() => import('@/components/sections/OriginalsRail'), 'OriginalsPage');
+const Recent = page(() => import('@/pages/Recent'), 'Recent');
+const Favourites = page(() => import('@/pages/Favourites'), 'Favourites');
+const Providers = page(() => import('@/pages/Providers'), 'Providers');
+const Provider = page(() => import('@/pages/Provider'), 'Provider');
+const Play = page(() => import('@/pages/Play'), 'Play');
+const Sports = page(() => import('@/pages/Sports'), 'Sports');
+const Login = page(() => import('@/pages/Login'), 'Login');
+const GoogleLogin = page(() => import('@/pages/GoogleLogin'), 'GoogleLogin');
+const SignUp = page(() => import('@/pages/SignUp'), 'SignUp');
+const ForgotPassword = page(() => import('@/pages/ForgotPassword'), 'ForgotPassword');
+const ProfileLayout = page(() => import('@/pages/ProfileLayout'), 'ProfileLayout');
+const Notifications = page(() => import('@/pages/Notifications'), 'Notifications');
+const Rewards = page(() => import('@/pages/Rewards'), 'Rewards');
+const Account = page(() => import('@/pages/Account'), 'Account');
+const Boosts = page(() => import('@/pages/Boosts'), 'Boosts');
+const Security = page(() => import('@/pages/Security'), 'Security');
+const Refer = page(() => import('@/pages/Refer'), 'Refer');
+const Loyalty = page(() => import('@/pages/Loyalty'), 'Loyalty');
+const Settings = page(() => import('@/pages/Settings'), 'Settings');
+const Transactions = page(() => import('@/pages/Transactions'), 'Transactions');
+const Blog = page(() => import('@/pages/Blog'), 'Blog');
+const BlogPost = page(() => import('@/pages/BlogPost'), 'BlogPost');
+const Promotions = page(() => import('@/pages/Promotions'), 'Promotions');
+const Participations = page(() => import('@/pages/Participations'), 'Participations');
+const League = page(() => import('@/pages/League'), 'League');
+const PromotionDetail = page(() => import('@/pages/PromotionDetail'), 'PromotionDetail');
+const WeeklyRakeback = page(() => import('@/pages/WeeklyRakeback'), 'WeeklyRakeback');
+const SpinWheel = page(() => import('@/pages/SpinWheel'), 'SpinWheel');
+const Raffle = page(() => import('@/pages/Raffle'), 'Raffle');
+const Medals = page(() => import('@/pages/Medals'), 'Medals');
+const Vip = page(() => import('@/pages/Vip'), 'Vip');
+const Tournaments = page(() => import('@/pages/Tournaments'), 'Tournaments');
+const TournamentList = page(() => import('@/pages/TournamentList'), 'TournamentList');
+const TermsAndConditions = page(() => import('@/pages/TermsAndConditions'), 'TermsAndConditions');
+const ResponsibleGaming = page(() => import('@/pages/ResponsibleGaming'), 'ResponsibleGaming');
+const SelfExclusion = page(() => import('@/pages/SelfExclusion'), 'SelfExclusion');
+const DisputeResolution = page(() => import('@/pages/DisputeResolution'), 'DisputeResolution');
+const AmlPolicy = page(() => import('@/pages/AmlPolicy'), 'AmlPolicy');
+const ProvablyFair = page(() => import('@/pages/ProvablyFair'), 'ProvablyFair');
+const RewardTerms = page(() => import('@/pages/RewardTerms'), 'RewardTerms');
+const PrivacyPolicy = page(() => import('@/pages/PrivacyPolicy'), 'PrivacyPolicy');
+const BitcoinBreakdown = page(() => import('@/pages/BitcoinBreakdown'), 'BitcoinBreakdown');
+const HelpCenter = page(() => import('@/pages/HelpCenter'), 'HelpCenter');
+const HelpCategory = page(() => import('@/pages/HelpCategory'), 'HelpCategory');
+const HelpArticle = page(() => import('@/pages/HelpArticle'), 'HelpArticle');
+const OurLicense = page(() => import('@/pages/OurLicense'), 'OurLicense');
 
 /**
  * `AuthProvider` sits inside the router rather than around it, for one reason:
@@ -106,6 +111,7 @@ function AppRoutes() {
       <RouteProgress />
       {/* Follows the drawn page, not the URL: resetting at the click would jump the old page to the top. */}
       <ScrollToTop pathname={display.pathname} />
+      <Suspense fallback={null}>
       <Routes location={display}>
           {/* Outside `Layout` on purpose: the reference drops the whole app
               shell on these two and splits the viewport instead.
@@ -346,6 +352,7 @@ function AppRoutes() {
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+      </Suspense>
       </>
     );
 }

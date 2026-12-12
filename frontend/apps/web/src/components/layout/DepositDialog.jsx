@@ -34,7 +34,7 @@ import {
   useWithdrawalRequirements,
 } from '@/queries/wallet';
 import { AccountQr, ManualDepositPanel } from '@/components/wallet/ManualDepositPanel';
-import { fiatDestinationReady, forfeitNotice, limitLines, requirementLines, savedFor } from '@/components/wallet/withdrawRules';
+import { fiatDestinationReady, forfeitNotice, inrFormatError, limitLines, requirementLines, savedFor } from '@/components/wallet/withdrawRules';
 import { cn } from '@/lib/cn';
 
 /**
@@ -1739,7 +1739,7 @@ function FiatWithdrawForm({ currency, balance, decimals, onDone }) {
       </Field>
 
       {method === 'upi' ? (
-        <Field label="UPI ID">
+        <Field label="UPI ID" hint={currency === 'INR' && inrFormatError('upiId', upiId)}>
           <input value={upiId} onChange={(e) => setUpiId(e.target.value)} disabled={confirming} placeholder="name@bank" spellCheck={false} autoComplete="off" className={FIAT_INPUT} />
         </Field>
       ) : (
@@ -1747,10 +1747,10 @@ function FiatWithdrawForm({ currency, balance, decimals, onDone }) {
           <Field label="Bank name">
             <input value={bankName} onChange={(e) => setBankName(e.target.value)} disabled={confirming} className={FIAT_INPUT} />
           </Field>
-          <Field label="Account number">
+          <Field label="Account number" hint={currency === 'INR' && inrFormatError('accountNumber', accountNumber)}>
             <input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\s/g, ''))} disabled={confirming} inputMode="numeric" autoComplete="off" className={FIAT_INPUT} />
           </Field>
-          <Field label="IFSC code">
+          <Field label="IFSC code" hint={currency === 'INR' && inrFormatError('ifsc', ifsc)}>
             <input value={ifsc} onChange={(e) => setIfsc(e.target.value)} disabled={confirming} spellCheck={false} autoComplete="off" className={cn(FIAT_INPUT, 'uppercase')} />
           </Field>
         </>

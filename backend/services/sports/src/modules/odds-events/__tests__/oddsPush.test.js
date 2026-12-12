@@ -76,3 +76,18 @@ test('odds push: one read per tick per match, board on change, heartbeat while u
   await flush();
   assert.strictEqual(reads, 4, 'empty room: the ticker stopped without another read');
 });
+
+test('odds push: a gmid outside the sports tree starts no provider poll', async () => {
+  const { setupOddsPush } = await import('../sockets/oddsPush.mjs');
+  const { io, rooms, connect } = fakeIo();
+  let reads = 0;
+  setupOddsPush(io, { read: async () => { reads += 1; return { status: 200, body: {} }; }, known: async (gmid) => gmid === '222' });
+  const a = connect('a');
+  await a.handlers.subscribeMatch({ gmid: '999', sid: '4' });
+  assert.strictEqual(reads, 0);
+  assert.strictEqual(rooms.size, 0);
+  await a.handlers.subscribeMatch({ gmid: '222', sid: '4' });
+  await flush();
+  assert.strictEqual(reads, 1);
+  a.handlers.unsubscribeMatch();
+});

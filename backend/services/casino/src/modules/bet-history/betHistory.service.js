@@ -463,11 +463,12 @@ class BetHistoryService {
       }
     };
 
-    for (const key of casinoOnly ? CASINO_SOURCE_KEYS : SOURCE_KEYS) {
-      const source = SOURCES[key];
+    // Every source's query at once; the rows are then folded in source order, as before.
+    const sources = (casinoOnly ? CASINO_SOURCE_KEYS : SOURCE_KEYS)
+      .map((key) => SOURCES[key])
+      .filter((source) => this.models[source.model]);
+    const results = await Promise.all(sources.map((source) => {
       const model = this.models[source.model];
-      if (!model) continue;
-
       const where = { ...this.#userWhere(visible, source.userColumn) };
       if (from || to) {
         where[source.timeColumn] = { ...(from ? { [Op.gte]: from } : {}), ...(to ? { [Op.lte]: to } : {}) };
@@ -481,13 +482,16 @@ class BetHistoryService {
                           ELSE UPPER(COALESCE(${source.currencyColumn}::text, '?')) END`;
 
       const day = `TO_CHAR(DATE_TRUNC('day', ${source.timeColumn}), 'YYYY-MM-DD')`;
-      const rows = await model.findAll({
+      return model.findAll({
         where,
         attributes: [[literal(currency), 'currency'], [literal(day), 'day'], ...Object.entries(stat).map(([name, sql]) => [literal(sql), name])],
         group: [literal('1'), literal('2')],
         raw: true,
       });
+    }));
 
+    for (const [index, source] of sources.entries()) {
+      const rows = results[index];
       const entry = this.#emptyTotals();
       for (const row of rows) {
         const one = this.#statEntry(row);

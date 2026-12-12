@@ -64,6 +64,8 @@ const MAX_FAILED_ATTEMPTS = 8;
 // The email lookup is case-insensitive, so the lockout count must be too, or each case
 // variant of one email would get its own budget of guesses.
 const throttleKey = (identifier) => String(identifier ?? '').trim().toLowerCase().slice(0, 255);
+// The stored mobile form (profile.validators.js `phone`): an optional `+` and 10 to 15 digits.
+const LOGIN_PHONE_SHAPE = /^\+?\d{10,15}$/;
 const SESSION_TTL_DAYS = 30;
 /** The Demo button (TENEXCH's): a throwaway direct account with ₹1500 for 30 minutes. */
 const DEMO_TTL_MS = 30 * 60_000;
@@ -143,11 +145,19 @@ class AuthService {
     await this.region.assertAllowed(ip);
     await this.#assertNotThrottled(identifier, ip);
 
-    const user = await this.models.Users.findOne({
-      where: {
-        [Op.or]: [{ name: identifier }, { email: identifier.toLowerCase() }, { phone: identifier }],
-      },
-    });
+    /* Column by the identifier's shape first (an address -> email, a mobile -> phone, else name), so
+       a username equal to someone's phone cannot capture their login; the old any-column lookup
+       stays as the fallback, so existing accounts whose name looks like a phone still sign in. */
+    const shaped = identifier.includes('@')
+      ? { email: identifier.toLowerCase() }
+      : LOGIN_PHONE_SHAPE.test(identifier) ? { phone: identifier } : { name: identifier };
+    const user =
+      (await this.models.Users.findOne({ where: shaped })) ??
+      (await this.models.Users.findOne({
+        where: {
+          [Op.or]: [{ name: identifier }, { email: identifier.toLowerCase() }, { phone: identifier }],
+        },
+      }));
 
     // Same error for "no such user" and "wrong password" — see auth.errors.js. The dummy compare
     // keeps the timing the same too, so it cannot be used to enumerate usernames (A11).
@@ -563,12 +573,17 @@ class AuthService {
     if (!phone && (await this.phoneRequired())) throw errors.PHONE_REQUIRED();
 
     // Case-blind on the name (no lookalike 'Bob' beside 'bob'), and phone too: it is a login identifier.
+    // Login matches name, email and phone alike, so the clash check is cross-column too: a username
+    // equal to someone's email or phone, or a phone equal to someone's username, would capture a login.
+    const lowerName = String(username).toLowerCase();
     const clash = await this.models.Users.findOne({
       where: {
         [Op.or]: [
-          where(fn('lower', col('name')), String(username).toLowerCase()),
+          where(fn('lower', col('name')), lowerName),
+          { email: lowerName },
+          { phone: String(username) },
           ...(email ? [{ email }] : []),
-          ...(phone ? [{ phone }] : []),
+          ...(phone ? [{ phone }, where(fn('lower', col('name')), String(phone).toLowerCase())] : []),
         ],
       },
       attributes: ['id', 'name', 'email', 'phone'],
@@ -581,10 +596,10 @@ class AuthService {
        * is reported, because a signup form that cannot say "that username is
        * taken" is unusable, and the address is one the caller just supplied.
        */
+      const usernameClash =
+        String(clash.name).toLowerCase() === lowerName || clash.email === lowerName || clash.phone === String(username);
       throw errors.ALREADY_REGISTERED({
-        field: String(clash.name).toLowerCase() === String(username).toLowerCase()
-          ? 'username'
-          : email && clash.email === email ? 'email' : 'phone',
+        field: usernameClash ? 'username' : email && clash.email === email ? 'email' : 'phone',
       });
     }
 

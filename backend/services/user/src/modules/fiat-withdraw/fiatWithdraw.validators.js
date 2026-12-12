@@ -4,6 +4,7 @@ const { z } = require('@ibitplay/common');
 const { currency } = require('../exchange-rate/exchangeRate.validators');
 const { moneyAmount } = require('../wallet/wallet.validators');
 const { WITHDRAW_STATUSES, STAFF_STATUSES } = require('./fiatWithdraw.constants');
+const { IFSC, UPI, ACCOUNT_NUMBER } = require('../bank-accounts/bankAccounts.validators');
 
 /** Where-the-money-goes fields that a `bankAccountId` replaces. */
 const DESTINATION_FIELDS = ['accountHolderName', 'bankName', 'accountNumber', 'ifscCode', 'upiId'];
@@ -57,12 +58,24 @@ const create = {
         });
       }
       if (v.currency === 'INR') {
-        if (!v.ifscCode && !v.upiId) {
+        // A payout needs somewhere to land: a UPI id, or an account number with its IFSC
+        // (an IFSC alone used to pass and could not be paid). Formats as saved accounts use.
+        const bankGiven = Boolean(v.ifscCode || v.accountNumber);
+        if (!bankGiven && !v.upiId) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ['upiId'],
-            message: 'For INR, either an IFSC code or a UPI id is required',
+            message: 'For INR, either a UPI id or an account number with its IFSC code is required',
           });
+        }
+        if (bankGiven && !ACCOUNT_NUMBER.test(String(v.accountNumber || '').replace(/\s/g, ''))) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['accountNumber'], message: 'the account number must be 6 to 20 digits' });
+        }
+        if (bankGiven && !IFSC.test(String(v.ifscCode || '').toUpperCase())) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ifscCode'], message: 'the IFSC must be 11 characters, like SBIN0001234' });
+        }
+        if (v.upiId && !UPI.test(v.upiId)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['upiId'], message: 'the UPI id must look like name@bank' });
         }
         return;
       }

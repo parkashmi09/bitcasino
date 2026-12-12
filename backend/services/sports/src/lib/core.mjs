@@ -6,7 +6,7 @@ import { maxDateRange } from "./middleware/dateRangeMiddleware.mjs";
 import { requireOwner, requireBackoffice } from "./middleware/permissionMiddleware.mjs";
 import { MESSAGES } from "./constants/messages.mjs";
 import { verifyTransactionPasswordAs, transactionPasswordMiddleware_default } from "./middleware/transactionPasswordMiddleware.mjs";
-import { cricketController_default, matchPrivateDataReply, sportBoardReply } from "../modules/odds-events/controllers/cricketController.mjs";
+import { cricketController_default, matchPrivateDataReply, sportBoardReply, isKnownMatch } from "../modules/odds-events/controllers/cricketController.mjs";
 import { virtualEventController_default } from "../modules/odds-events/controllers/virtualEventController.mjs";
 import { bettingConfigController_default } from "../modules/odds-events/controllers/bettingConfigController.mjs";
 import { StakeButtonValueController_default } from "../modules/odds-events/controllers/StakeButtonValueController.mjs";
@@ -45,6 +45,7 @@ export {
   getBetResult,
   getMarketLockChildren,
   matchPrivateDataReply,
+  isKnownMatch,
   maxDateRange,
   placeBetBuffered,
   redisClient_default as redisClient,

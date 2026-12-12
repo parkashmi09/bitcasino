@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Footer } from './Footer';
@@ -164,7 +164,10 @@ export function Layout() {
                 note in `ErrorBoundary.jsx`. */}
             <RouteErrorBoundary>
               <RouteGate>
-                <Outlet />
+                {/* Pages are lazy chunks (App.jsx): the shell stays while the first one loads. */}
+                <Suspense fallback={null}>
+                  <Outlet />
+                </Suspense>
               </RouteGate>
             </RouteErrorBoundary>
             <Footer />

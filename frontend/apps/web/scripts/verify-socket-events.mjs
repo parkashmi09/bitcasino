@@ -38,7 +38,8 @@ import { dirname, join } from 'node:path';
 import { EVENTS, LITERAL_EVENTS } from '../src/lib/socketEvents.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BACKEND_EVENTS = join(HERE, '..', '..', '..', 'backend', 'packages', 'socket', 'src', 'events.js');
+// bitcasino/backend, beside frontend/ (the old frontend/backend copy is gone).
+const BACKEND_EVENTS = join(HERE, '..', '..', '..', '..', 'backend', 'packages', 'socket', 'src', 'events.js');
 
 const green = (s) => `\x1b[32m${s}\x1b[0m`;
 const red = (s) => `\x1b[31m${s}\x1b[0m`;

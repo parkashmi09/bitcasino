@@ -81,9 +81,24 @@ export function manualDepositFields({ amount, currency, reference, account }) {
   return fields;
 }
 
+/** INR payout formats, the same as backend bankAccounts.validators (which fiatWithdraw.validators reuses). */
+export const INR_FORMATS = {
+  upiId: { re: /^[\w.-]{2,256}@[A-Za-z][\w.-]{1,63}$/, message: 'Use the form name@bank' },
+  accountNumber: { re: /^\d{6,20}$/, message: '6 to 20 digits' },
+  ifsc: { re: /^[A-Z]{4}0[A-Z0-9]{6}$/, message: '11 characters, like SBIN0001234' },
+};
+
+/** The INR format message for a typed field, or null when it is empty or fine. */
+export function inrFormatError(field, value) {
+  const v = field === 'ifsc' ? String(value ?? '').trim().toUpperCase() : String(value ?? '').trim();
+  return v && !INR_FORMATS[field].re.test(v) ? INR_FORMATS[field].message : null;
+}
+
 /** What a fiat payout needs: the holder plus a UPI id, or full bank details (backend fiatWithdraw.validators). */
 export function fiatDestinationReady({ method, holder, upiId, bankName, accountNumber, ifsc }, currency) {
   if (!holder.trim()) return false;
-  if (method === 'upi') return currency === 'INR' && upiId.trim().length > 0;
+  if (method === 'upi') return currency === 'INR' && upiId.trim().length > 0 && !inrFormatError('upiId', upiId);
+  // INR: the account number and its IFSC together, in the backend's formats.
+  if (currency === 'INR' && (inrFormatError('accountNumber', accountNumber) || inrFormatError('ifsc', ifsc))) return false;
   return Boolean(bankName.trim() && accountNumber.trim() && ifsc.trim());
 }

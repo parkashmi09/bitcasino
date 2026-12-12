@@ -427,6 +427,15 @@ class PlayerBonusService {
           if (await this.#reverseStakeShare(b, a, next, cut, transaction)) reversed.push({ bonusId: String(b.id), amount: cut });
           continue;
         }
+        /* A rollover / gradual bonus this stake already released stays paid: reversals come from
+           providers and staff voids, not the player, and a re-release would replay `releaseKey`
+           and pay nothing. Flag it so an operator can reconcile by hand. */
+        if (b?.status === STATUS.COMPLETED && b.end_reason === END_REASON.WAGERING_MET && money.gt(cut, '0')) {
+          this.logger?.warn(
+            { userId: String(userId), bonusId: String(b.id), source, ref: key, cut, currency: b.currency },
+            'Reversed stake had counted toward an already released bonus — not clawed back, reconcile manually'
+          );
+        }
         if (!b || b.status !== STATUS.ACTIVE || !money.gt(cut, '0')) continue;
         let after = money.toDecimalString(money.subtract(D(b.wagered), cut));
         if (money.lt(after, '0')) after = ZERO;

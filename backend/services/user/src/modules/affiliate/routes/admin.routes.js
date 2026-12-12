@@ -1,7 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
-const { validate, createActivityRecorder } = require('@ibitplay/common');
+const { validate, createActivityRecorder, requireTxnPassword } = require('@ibitplay/common');
 const { PERMISSIONS, denyAgentTree } = require('@ibitplay/auth');
 
 const v = require('../affiliate.validators');
@@ -31,6 +31,9 @@ module.exports = function adminRoutes(deps) {
   router.use(denyAgentTree());
   const canRead = auth.requirePermission(PERMISSIONS.REPORTS_READ);
   const canWrite = auth.requirePermission(PERMISSIONS.CONFIG_WRITE);
+  // A recorded reward is claimable balance: wallet:credit and the staff caller's transaction code too.
+  const canCredit = auth.requirePermission(PERMISSIONS.WALLET_CREDIT);
+  const txnCode = requireTxnPassword({ clients });
 
   router.get('/teams', canRead, validate(v.listTeams), ctrl.listTeams);
   router.get('/teams/:owner/members', canRead, validate(v.teamMembers), ctrl.teamMembers);
@@ -53,6 +56,8 @@ module.exports = function adminRoutes(deps) {
   router.post(
     '/rewards',
     canWrite,
+    canCredit,
+    txnCode,
     validate(v.recordReward),
     withActivity({
       action: 'affiliate.reward.record',

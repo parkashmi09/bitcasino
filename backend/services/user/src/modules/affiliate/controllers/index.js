@@ -87,7 +87,7 @@ function createControllers({ service }) {
     ),
 
     /** @legacy POST /affiliate/rewards/record */
-    recordReward: asyncHandler(async (req, res) => response.created(res, await service.recordReward(req.body))),
+    recordReward: asyncHandler(async (req, res) => response.created(res, await service.recordReward({ ...req.body, staff: req.staff }))),
   };
 }
 

@@ -106,6 +106,7 @@ test('nginx sites and pm2 file follow the parent pattern on the copy ports', () 
   const wl = { slug: 'lucky', site_domain: 'lucky.com', admin_domain: 'admin.lucky.com', api_domain: 'api.lucky.com' };
   const confs = vhosts(wl, portsFrom(6100), { site: NEXT_SITE });
   assert.match(confs['lucky.com'], /location \/ \{\n {8}proxy_pass http:\/\/127\.0\.0\.1:6109;/);
+  assert.match(confs['lucky.com'], /add_header X-Frame-Options DENY always;\n {4}add_header Content-Security-Policy "frame-ancestors 'none'" always;/, 'player site refuses framing');
   assert.match(confs['admin.lucky.com'], /location \/owner \{\n {8}proxy_pass http:\/\/127\.0\.0\.1:6108;/);
   assert.match(confs['admin.lucky.com'], /location \/ \{\n {8}proxy_pass http:\/\/127\.0\.0\.1:6107;/);
   assert.match(confs['api.lucky.com'], /proxy_pass http:\/\/127\.0\.0\.1:6100;\n {8}proxy_http_version 1\.1;\n {8}proxy_set_header Upgrade/, 'socket.io upgrades');

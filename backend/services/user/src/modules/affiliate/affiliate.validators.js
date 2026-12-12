@@ -4,6 +4,9 @@ const { z } = require('@ibitplay/common');
 
 const { moneyAmount } = require('../wallet/wallet.validators');
 
+/** Ceiling for one staff-recorded reward (audit money #2). */
+const MAX_RECORDED_REWARD = 1_000_000;
+
 const paging = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -90,7 +93,8 @@ const recordReward = {
       ownerName: playerName,
       memberName: playerName,
       referralCode,
-      amount: moneyAmount,
+      // shortcut: flat cap in the reward currency, move to a site setting if a real reward needs more.
+      amount: moneyAmount.refine((a) => Number(a) <= MAX_RECORDED_REWARD, `amount must be at most ${MAX_RECORDED_REWARD}`),
       coin: z.string().trim().max(10).optional(),
     })
     .strict(),

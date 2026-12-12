@@ -11,8 +11,8 @@ const { mssports } = require('./lib/mssports');
 async function main() {
   const container = await createContainer();
 
-  // The sportsbook core, loaded at boot as TENEXCH's server.js did: models defined, Redis opened,
-  // the bet-limit cleanup cron scheduled.
+  // The sportsbook core, loaded at boot as TENEXCH's server.js did: models defined, Redis opened.
+  // (The bet-limit cleanup is a sports-worker job now — modules/sports-config/index.js.)
   mssports();
   if (!process.env.AVRKHUB_SPORTS_BASE_URL || !process.env.AVRKHUB_SPORTS_KEY) {
     container.logger.warn('AVRKHUB_SPORTS_BASE_URL / AVRKHUB_SPORTS_KEY not set — no odds or events, every bet is refused (fail-closed)');

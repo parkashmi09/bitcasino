@@ -88,12 +88,19 @@ describe('fiatDestinationReady', () => {
   const blank = { method: 'upi', holder: '', upiId: '', bankName: '', accountNumber: '', ifsc: '' };
   it('needs the holder and a UPI id for INR UPI', () => {
     expect(fiatDestinationReady({ ...blank, upiId: 'a@b' }, 'INR')).toBe(false);
-    expect(fiatDestinationReady({ ...blank, holder: 'A', upiId: 'a@b' }, 'INR')).toBe(true);
+    expect(fiatDestinationReady({ ...blank, holder: 'A', upiId: 'ab@bank' }, 'INR')).toBe(true);
     expect(fiatDestinationReady({ ...blank, holder: 'A', upiId: 'a@b' }, 'PKR')).toBe(false);
   });
   it('needs bank name, account number and IFSC for a bank payout', () => {
     const bank = { ...blank, method: 'bank', holder: 'A', bankName: 'SBI', accountNumber: '123' };
     expect(fiatDestinationReady(bank, 'INR')).toBe(false);
     expect(fiatDestinationReady({ ...bank, ifsc: 'SBIN0000001' }, 'PKR')).toBe(true);
+  });
+  it('holds INR to the backend formats: UPI name@bank, account 6-20 digits, IFSC like SBIN0001234', () => {
+    const bank = { ...blank, method: 'bank', holder: 'A', bankName: 'SBI', accountNumber: '123456', ifsc: 'sbin0001234' };
+    expect(fiatDestinationReady(bank, 'INR')).toBe(true);
+    expect(fiatDestinationReady({ ...bank, accountNumber: '12345' }, 'INR')).toBe(false);
+    expect(fiatDestinationReady({ ...bank, ifsc: 'SBIN1001234' }, 'INR')).toBe(false);
+    expect(fiatDestinationReady({ ...blank, holder: 'A', upiId: 'nobank' }, 'INR')).toBe(false);
   });
 });

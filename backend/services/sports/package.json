@@ -19,13 +19,9 @@
     "express": "^4.21.2",
     "got": "14.6.6",
     "ioredis": "5.8.2",
-    "jsonwebtoken": "9.0.2",
-    "node-cron": "4.2.1",
-    "node-fetch": "3.3.2",
     "p-limit": "3.1.0",
     "sequelize": "^6.37.5",
     "socket.io": "^4.8.1",
-    "xss-clean": "0.1.4",
-    "zod": "^4.6.7"
+    "xss-clean": "0.1.4"
   }
 }

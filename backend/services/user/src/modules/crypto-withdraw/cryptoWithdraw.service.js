@@ -17,7 +17,7 @@ const { networksFor } = require('../crypto/crypto.networks');
 const { PlayerBonusService } = require('../player-bonuses/playerBonus.service');
 const { createWithdrawRequirements } = require('../withdraw-requirements/withdrawRequirements');
 const { createWithdrawControls, isUnderAutoLimit } = require('../withdraw-controls/withdrawControls');
-const { withChannel } = require('../directory/playerScope');
+const { withChannel, ownerWhere, assertPlayerVisible } = require('../directory/playerScope');
 const { WhitelistService } = require('../withdrawal-whitelist/whitelist.service');
 const { ccpaymentCall, plainAmount, withdrawalOutcome } = require('../crypto/ccpaymentApi');
 const { ccpaymentCoinId, ccpaymentChain, refreshCcpaymentCoinIds } = require('../payment-orders/gateways');
@@ -163,7 +163,7 @@ class CryptoWithdrawService {
         });
 
         // Whitelist-only withdrawals: checked in this transaction, so removing the address cannot race the hold.
-        if (!(await this.whitelist.isAllowed(userId, { currency, address }, { transaction }))) {
+        if (!(await this.whitelist.isAllowed(userId, { currency, address, network }, { transaction }))) {
           throw errors.ADDRESS_NOT_WHITELISTED({ coin: currency });
         }
 
@@ -265,9 +265,16 @@ class CryptoWithdrawService {
    * addresses included. The player is the authenticated caller on the user
    * router; on the admin router it is a path parameter behind a permission.
    */
-  async listForUser({ userId, status, limit = 50, offset = 0 }) {
+  async listForUser({ userId, status, from, to, limit = 50, offset = 0 }, staff) {
+    // Security (M11): a staff caller sees only players in its own tree (a player's own call passes no staff).
+    if (staff) await assertPlayerVisible(this.deps, staff.id, userId);
     const { rows, count } = await this.models.Withdrawals.findAndCountAll({
-      where: { uid: userId, ...(status ? { status } : {}) },
+      where: {
+        uid: userId,
+        ...(status ? { status } : {}),
+        // `listMine` filter=today passes `from`; it was dropped here before.
+        ...(from || to ? { date: { ...(from ? { [Op.gte]: from } : {}), ...(to ? { [Op.lte]: to } : {}) } } : {}),
+      },
       order: [['id', 'DESC']],
       limit,
       offset,
@@ -303,10 +310,11 @@ class CryptoWithdrawService {
    * a caller that wants a total in one currency asks it once.
    * ─────────────────────────────────────────────────────────────────────
    */
-  async listAll({ status, userId, coin, from, to, channel, limit = 50, offset = 0 }) {
+  async listAll({ status, userId, coin, from, to, channel, limit = 50, offset = 0 }, staff) {
     const where = withChannel({
       ...(status ? { status } : {}),
-      ...(userId ? { uid: userId } : {}),
+      // Security (M11): only players in the caller's own staff tree (owner/root sees all).
+      ...(await ownerWhere(this.deps, staff?.id, 'uid', userId)),
       ...(coin ? { coin } : {}),
       ...(from || to
         ? { date: { ...(from ? { [Op.gte]: from } : {}), ...(to ? { [Op.lte]: to } : {}) } }
@@ -351,11 +359,13 @@ class CryptoWithdrawService {
   }
 
   /** Totals per status, for the queue header. */
-  async summary({ userId, coin } = {}) {
+  async summary({ userId, coin } = {}, staff) {
+    // A staff caller is scoped to its tree (M11); a player's own summary passes no staff.
+    const scope = staff ? await ownerWhere(this.deps, staff.id, 'uid', userId) : userId ? { uid: userId } : {};
     const rows = await this.models.Withdrawals.findAll({
       attributes: ['status', 'coin', [fn('COUNT', col('id')), 'count'], [fn('SUM', col('amount')), 'total']],
       // `coin`: the site admin's currency filter (staff route only; a player's own summary never passes it).
-      where: { ...(userId ? { uid: userId } : {}), ...(coin ? { coin } : {}) },
+      where: { ...scope, ...(coin ? { coin } : {}) },
       group: ['status', 'coin'],
       raw: true,
     });
@@ -411,6 +421,8 @@ class CryptoWithdrawService {
       });
 
       if (!row) throw errors.NOT_FOUND({ withdrawalId });
+      // Security (M11): only decide on a player inside the caller's own staff tree (owner/root sees all).
+      await assertPlayerVisible(this.deps, staff?.id, row.uid);
 
       const current = row.status ?? STATUS.IN_QUEUE;
       const allowed = TRANSITIONS[current];
@@ -523,6 +535,8 @@ class CryptoWithdrawService {
     const claimed = await this.db.transaction(async (transaction) => {
       const row = await this.models.Withdrawals.findOne({ where: { id: withdrawalId }, transaction, lock: transaction.LOCK.UPDATE });
       if (!row) throw errors.NOT_FOUND({ withdrawalId });
+      // Security (M11): staff send only for players in their own tree; the auto limit has no staff caller.
+      if (!auto) await assertPlayerVisible(this.deps, staff?.id, row.uid);
       const current = row.status ?? STATUS.IN_QUEUE;
       if (!SENDABLE.includes(current)) throw errors.INVALID_TRANSITION({ withdrawalId, from: current, to: STATUS.SENDING, allowed: [] });
       // The auto limit only sends a fresh request — never one staff already approved by hand.

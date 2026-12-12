@@ -56,7 +56,7 @@ test('crypto withdrawals through the socket', async (t) => {
 
   const { models } = connection;
   const config = { SERVICE_NAME: 'user-service', WITHDRAW_MINIMUM: '1', WITHDRAW_REQUIRE_KYC: false };
-  const deps = { models, db: connection, logger, config };
+  const deps = { models, db: connection, logger, config, clients: { admin: { get: async () => ({ ids: [1] }) } } };
 
   const handlerFor = (handlerDeps) => {
     const registered = new Map();

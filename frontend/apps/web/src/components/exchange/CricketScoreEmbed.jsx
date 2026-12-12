@@ -16,9 +16,17 @@ const CONNECT = { type: 'scoreboard:resize:connect', version: 1 };
 export default function CricketScoreEmbed({ url }) {
   const frameRef = React.useRef(null);
   const [height, setHeight] = React.useState(null);
-  const origin = React.useMemo(() => new URL(url).origin, [url]);
+  // A malformed url renders nothing rather than throwing and blanking the match page.
+  const origin = React.useMemo(() => {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return null;
+    }
+  }, [url]);
 
   React.useEffect(() => {
+    if (!origin) return undefined;
     let connected = false;
     const onMessage = (e) => {
       if (e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
@@ -38,6 +46,8 @@ export default function CricketScoreEmbed({ url }) {
       window.removeEventListener('message', onMessage);
     };
   }, [origin]);
+
+  if (!origin) return null;
 
   return (
     <iframe

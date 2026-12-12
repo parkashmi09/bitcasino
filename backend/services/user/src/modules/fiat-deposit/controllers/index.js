@@ -37,14 +37,14 @@ function createControllers({ service }) {
     /** @legacy GET /api/deposits/admin/all-deposits */
     listAll: asyncHandler(async (req, res) => {
       const { limit, offset } = req.query;
-      const result = await service.listAll(req.query);
+      const result = await service.listAll(req.query, req.staff);
       return response.paginated(res, result, { page: Math.floor(offset / limit) + 1, limit });
     }),
 
     /** @legacy GET /api/deposits/admin/pending-deposits */
     listPending: asyncHandler(async (req, res) => {
       const { limit, offset } = req.query;
-      const result = await service.listPending(req.query);
+      const result = await service.listPending(req.query, req.staff);
       return response.paginated(res, result, { page: Math.floor(offset / limit) + 1, limit });
     }),
 
