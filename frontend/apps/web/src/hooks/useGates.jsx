@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { api } from '@/lib/api';
+import { api, invalidateSharedReads } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
 import { ALL_ON, gateOf, makeGates } from '@/lib/gates';
 import { AGENT_SITE, agentBaseTarget } from '@/lib/agentBase';
@@ -150,7 +150,11 @@ export function GatesProvider({ children }) {
   const queryClient = useQueryClient();
   useEffect(() => {
     // Not `/me`: SYNC_STATE already carries it after these pushes; a lock is `accountUpdated` below.
-    const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.site.all });
+    // Past lib/api.js's 30 s shared GET first, or a second change within 30 s refetches the old answer.
+    const refresh = () => {
+      invalidateSharedReads();
+      return queryClient.invalidateQueries({ queryKey: queryKeys.site.all });
+    };
     // An admin content save pushes `contentUpdated {scopes}` (backend common/contentPush.js): re-read
     // what is on screen for those modules. A coin switched on/off changes which balances answer.
     const onContent = (payload) => {
