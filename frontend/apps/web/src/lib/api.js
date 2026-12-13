@@ -225,6 +225,8 @@ export async function api(path, options = {}) {
   const { method = 'GET', body, query, raw = false, auth = true, signal } = options;
   const url = buildUrl(path, query);
   const req = { method, body, raw, auth, signal };
+  // A reload starts with no access token in memory: the cookie session buys one first, not after a 401.
+  if (auth && !tokenStore.getAccess() && tokenStore.hasSession()) await refreshSession();
 
   if (String(method).toUpperCase() !== 'GET' || body !== undefined) {
     /* A write: never shared or retried, and every cached read is stale — the socket's state too,
