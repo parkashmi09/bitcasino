@@ -92,7 +92,7 @@ function harness({ cash = '0', lock = true } = {}) {
   };
   const t = { LOCK: { UPDATE: 'UPDATE' } };
   const svc = new PlayerBonusService({
-    models: { PlayerBonus: bonuses.model, PlayerBonusWager: allocs.model, CreditsLedger: { findOne: async () => null } },
+    models: { PlayerBonus: bonuses.model, PlayerBonusWager: allocs.model, CreditsLedger: { findOne: async () => null, count: async () => 0 } },
     db: {
       transaction: async (fn) => fn(t),
       sequelize: {

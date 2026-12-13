@@ -427,18 +427,20 @@ class PlayerBonusService {
           if (await this.#reverseStakeShare(b, a, next, cut, transaction)) reversed.push({ bonusId: String(b.id), amount: cut });
           continue;
         }
-        /* A rollover / gradual bonus this stake already released stays paid: reversals come from
-           providers and staff voids, not the player, and a re-release would replay `releaseKey`
-           and pay nothing. Flag it so an operator can reconcile by hand. */
-        if (b?.status === STATUS.COMPLETED && b.end_reason === END_REASON.WAGERING_MET && money.gt(cut, '0')) {
-          this.logger?.warn(
-            { userId: String(userId), bonusId: String(b.id), source, ref: key, cut, currency: b.currency },
-            'Reversed stake had counted toward an already released bonus — not clawed back, reconcile manually'
-          );
-        }
-        if (!b || b.status !== STATUS.ACTIVE || !money.gt(cut, '0')) continue;
+        const released = b?.status === STATUS.COMPLETED && b.end_reason === END_REASON.WAGERING_MET;
+        if (!b || !(b.status === STATUS.ACTIVE || released) || !money.gt(cut, '0')) continue;
         let after = money.toDecimalString(money.subtract(D(b.wagered), cut));
         if (money.lt(after, '0')) after = ZERO;
+        /* Paid out more than the lower figure earns (a released rollover bonus back under its
+           requirement, a gradual bonus claimed past what is now unlocked): the excess comes back. */
+        const claw = await this.#clawBack(b, a, next, after, transaction);
+        if (claw === true) {
+          reversed.push({ bonusId: String(b.id), amount: cut });
+          continue;
+        }
+        if (released) continue; // player already spent it: keeps the cash, logged in #clawBack
+        // Never below what was claimed: claimable must not go negative.
+        if (claw === false && money.lt(after, D(b.claimed_amount))) after = D(b.claimed_amount);
         await this.models.PlayerBonus.update({ wagered: after }, { where: { id: b.id }, transaction });
         b.wagered = after;
         reversed.push({ bonusId: String(b.id), amount: cut });
@@ -498,6 +500,61 @@ class PlayerBonusService {
     return true;
   }
 
+  /**
+   * A reversed stake on a bonus that already paid out on it. What the lower `wagered` no longer
+   * earns (all of a released rollover bonus once under its requirement; the claimed part of a
+   * gradual bonus above what is unlocked) is debited back from cash in a savepoint, and the bonus
+   * is active again with the lower figures. Returns null when nothing was owed, true when clawed
+   * back, false when the player has already spent it (logged; the refund itself never fails).
+   */
+  async #clawBack(b, alloc, next, wagered, transaction) {
+    const claimed = D(b.claimed_amount);
+    const earned = b.unlock_mode === UNLOCK_MODE.GRADUAL
+      ? (money.lt(wagered, D(b.amount)) ? D(wagered) : D(b.amount))
+      : money.gte(wagered, D(b.required_wager)) ? D(b.amount) : D('0');
+    const owed = money.toDecimalString(money.subtract(claimed, earned));
+    if (!money.gt(owed, '0')) return null;
+    try {
+      await this.db.sequelize.transaction({ transaction }, (savepoint) =>
+        this.wallet.debit(
+          {
+            userId: b.user_id,
+            currency: b.currency,
+            amount: owed,
+            reason: REASON.BONUS_REVERSAL,
+            idempotencyKey: `${releaseKey(b.id)}:claw:${alloc.id}:${next?.reversed ?? 'full'}`,
+            refType: refTypeOf(b.source),
+            refId: String(b.id),
+            description: `${labelOf(b.source)}: bet refunded, paid-out bonus returned to the bonus`,
+          },
+          { sourceService: 'user-service', transaction: savepoint }
+        )
+      );
+    } catch (error) {
+      this.logger?.warn(
+        { err: error, userId: String(b.user_id), bonusId: String(b.id), amount: owed, currency: b.currency },
+        'Refunded stake had counted toward a paid-out bonus — could not be taken back from cash, left with the player'
+      );
+      return false;
+    }
+    const claimedAfter = earned;
+    await this.models.PlayerBonus.update(
+      { wagered, claimed_amount: claimedAfter, status: STATUS.ACTIVE, completed_at: null, ended_at: null, end_reason: null, release_ledger_id: null },
+      { where: { id: b.id }, transaction }
+    );
+    Object.assign(b, { wagered, claimed_amount: claimedAfter, status: STATUS.ACTIVE, end_reason: null });
+    return true;
+  }
+
+  /** Payout keys start fresh after each claw-back, else a re-release would replay the old key and pay nothing. */
+  async #payoutKey(b, transaction) {
+    const clawed = await this.models.CreditsLedger.count({
+      where: { user_id: String(b.user_id), idempotency_key: { [Op.like]: `${releaseKey(b.id)}:claw:%` } },
+      transaction,
+    });
+    return clawed ? `${releaseKey(b.id)}:r${clawed}` : releaseKey(b.id);
+  }
+
   /** The share of a stake a rollover bonus counts: the game's wager contribution, or 1 while the
       Super Admin has it on gradual bonuses only (`bonus_contribution_all`). */
   async #rolloverRatio(kind) {
@@ -536,7 +593,7 @@ class PlayerBonusService {
             currency: b.currency,
             amount: due,
             reason: REASON.BONUS,
-            idempotencyKey: `${releaseKey(b.id)}:claim:${after}`,
+            idempotencyKey: `${await this.#payoutKey(b, transaction)}:claim:${after}`,
             refType: refTypeOf(b.source),
             refId: String(b.id),
             description: `${labelOf(b.source)}: unlocked part claimed`,
@@ -581,7 +638,7 @@ class PlayerBonusService {
         currency: b.currency,
         amount,
         reason: REASON.BONUS,
-        idempotencyKey: releaseKey(b.id),
+        idempotencyKey: await this.#payoutKey(b, transaction),
         refType: refTypeOf(b.source),
         refId: String(b.id),
         description: `${labelOf(b.source)} unlocked: ${money.format(D(b.required_wager))} ${b.currency} wagered`,

@@ -251,15 +251,62 @@ test('bonus balance with a wagering lock', async (t) => {
     assert.equal(money.fromStored((await rowOf(uid))[0].wagered), '20.00000000');
   });
 
-  await t.test('a completed bonus keeps its cash when a stake that completed it is refunded', async () => {
+  await t.test('refunding the stake that completed a bonus claws the release back; it can be re-earned', async () => {
     lock = true;
     const uid = await seed();
     await grant(uid, '5', { multiplier: 2 }); // needs 10
     const s = await stake(uid, '10');
     assert.equal((await rowOf(uid))[0].status, 'completed');
+    assert.equal(await balance(uid, 'USDT'), '5.00000000');
+
+    await wager.reverse({ userId: uid, source: 'test', ref: s.ref });
+    let [row] = await rowOf(uid);
+    assert.equal(row.status, 'active');
+    assert.equal(money.fromStored(row.wagered), '0.00000000');
+    assert.equal(money.fromStored(row.claimed_amount), '0.00000000');
+    assert.equal(await balance(uid, 'USDT'), '0.00000000');
+
+    await wager.reverse({ userId: uid, source: 'test', ref: s.ref }); // idempotent
+    assert.equal(await balance(uid, 'USDT'), '0.00000000');
+
+    await stake(uid, '10'); // re-earned: a fresh release key, so it pays again
+    [row] = await rowOf(uid);
+    assert.equal(row.status, 'completed');
+    assert.equal(await balance(uid, 'USDT'), '5.00000000');
+    assert.ok(await models.CreditsLedger.findOne({ where: { idempotency_key: `${releaseKey(row.id)}:r1` }, raw: true }));
+  });
+
+  await t.test('a released bonus already spent stays paid when its stake is refunded', async () => {
+    lock = true;
+    const uid = await seed();
+    await grant(uid, '5', { multiplier: 2 });
+    const s = await stake(uid, '10');
+    await models.Credits.update({ usdt: '0' }, { where: { uid } });
     await wager.reverse({ userId: uid, source: 'test', ref: s.ref });
     assert.equal((await rowOf(uid))[0].status, 'completed');
-    assert.equal(await balance(uid, 'USDT'), '5.00000000');
+    assert.equal(await balance(uid, 'USDT'), '0.00000000');
+  });
+
+  await t.test('gradual: a refunded stake takes the claimed part it unlocked back; re-claim pays', async () => {
+    lock = true;
+    const uid = await seed();
+    await bonuses.grant({ userId: uid, source: 'monthly_deposit', grantKey: `pb-gc:${uid}`, amount: '1', currency: 'USDT', unlockMode: 'gradual', unlockRate: '0.01' });
+    const ref = `gc-${uid}-1`;
+    await wager.record({ userId: uid, amount: '1000', currency: 'USDT', source: 'gis', ref });
+    await bonuses.claimUnlocked(uid); // 0.40
+    assert.equal(await balance(uid, 'USDT'), '0.40000000');
+
+    await wager.reverse({ userId: uid, source: 'gis', ref });
+    let [row] = await rowOf(uid);
+    assert.equal(money.fromStored(row.wagered), '0.00000000');
+    assert.equal(money.fromStored(row.claimed_amount), '0.00000000');
+    assert.equal(await balance(uid, 'USDT'), '0.00000000');
+
+    await wager.record({ userId: uid, amount: '1000', currency: 'USDT', source: 'gis', ref: `gc-${uid}-2` });
+    await bonuses.claimUnlocked(uid);
+    [row] = await rowOf(uid);
+    assert.equal(money.fromStored(row.claimed_amount), '0.40000000');
+    assert.equal(await balance(uid, 'USDT'), '0.40000000');
   });
 
   await t.test('several bonuses fill oldest first, the remainder spilling to the next', async () => {
